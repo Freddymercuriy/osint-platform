@@ -49,6 +49,33 @@ async def test_garbage_returns_none():
     assert await llm_filter.judge(_view(), "t", channel_lang="uz", transport=_transport("x", status=500)) is None
 
 
+def _openai_transport(content: str, status: int = 200, seen: list | None = None):
+    def h(req: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(req)
+        return httpx.Response(status, json={"choices": [{"message": {"content": content}}]})
+    return httpx.MockTransport(h)
+
+
+async def test_openai_provider_strips_think(monkeypatch):
+    """openai provayder (Ollama/DeepSeek): choices[].message.content, <think> tozalanadi."""
+    monkeypatch.setattr(settings, "llm_filter_provider", "openai")
+    monkeypatch.setattr(settings, "llm_filter_base_url", "http://host.docker.internal:11434/v1")
+    seen: list = []
+    t = _openai_transport('<think>reasoning...</think>{"decision":"keep","score":80,"reason":"leak"}', seen=seen)
+    r = await llm_filter.judge(_view(), "txt", channel_lang="uz", transport=t)
+    assert r == {"decision": "keep", "score": 80, "reason": "leak"}
+    assert seen[0].url.path.endswith("/chat/completions")
+
+
+async def test_openai_no_base_url_makes_no_call(monkeypatch):
+    def boom(req):
+        raise AssertionError("base_url yo'q — chaqirilmasligi kerak")
+    monkeypatch.setattr(settings, "llm_filter_provider", "openai")
+    monkeypatch.setattr(settings, "llm_filter_base_url", None)
+    assert await llm_filter.judge(_view(), "t", channel_lang="uz", transport=httpx.MockTransport(boom)) is None
+
+
 async def test_disabled_or_no_key_makes_no_call(monkeypatch):
     def boom(req):
         raise AssertionError("tarmoq chaqirilmasligi kerak")

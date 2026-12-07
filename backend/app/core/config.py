@@ -112,11 +112,16 @@ class Settings(BaseSettings):
     # Rasm tayyor bo'lishini kutish (daqiqa): fon ishchisi maqola rasmini qidiradi; kechiksa — illyustratsiya chiziladi.
     publisher_image_wait_minutes: int = 3
 
-    # LLM-filtr (Claude API): kanalga chiqadigan postlarni saralaydi. Xato/kalit yo'q/o'chiq bo'lsa — fail-open.
-    anthropic_api_key: str | None = None  # MAXFIY
+    # LLM-filtr: kanalga chiqadigan postlarni saralaydi. Xato/kalit yo'q/o'chiq bo'lsa — fail-open.
     llm_filter_enabled: bool = False
     llm_filter_model: str = "claude-haiku-5-5"
     llm_filter_min_score: int = 50  # shundan past baho — drop
+    # Provayder: "anthropic" (Claude API) yoki "openai" (OpenAI-mos — lokal Ollama yoki DeepSeek bulut)
+    llm_filter_provider: str = "anthropic"
+    anthropic_api_key: str | None = None  # MAXFIY — anthropic provayder uchun
+    # openai provayder: Ollama — http://host.docker.internal:11434/v1 ; DeepSeek — https://api.deepseek.com/v1
+    llm_filter_base_url: str | None = None
+    llm_filter_api_key: str | None = None  # openai provayder kaliti (Ollama uchun shart emas); MAXFIY
 
     # Hodisa rasmlari (16:9): maqolaning o'z rasmi (og:image / RSS media) yoki platforma chizgan illyustratsiya.
     media_enabled: bool = True  # fon ishchisi (yangi hodisalar uchun rasm tayyorlash)
