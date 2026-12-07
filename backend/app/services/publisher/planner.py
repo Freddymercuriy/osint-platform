@@ -37,7 +37,7 @@ from app.models import EventImage
 from app.services.media import service as media
 from app.services.media import store as media_store
 from app.services.media.rubric import rubric_of
-from app.services.publisher import stories
+from app.services.publisher import llm_filter, stories
 from app.services.publisher.outbox import insert_post
 from app.services.publisher.priority import band_at_least, record_count
 from app.services.publisher.render import EventView, base_lang, cves_in, cvss_in, render_event
@@ -210,6 +210,11 @@ async def plan_destination(db: AsyncSession, d: ChannelDestination, now: datetim
             status = "awaiting_approval"
         if status != "skipped" and used_today >= d.max_instant_per_day:
             status, skip_reason = "skipped", "daily_cap"
+        llm_meta: dict | None = None
+        if status in ("queued", "awaiting_approval"):  # LLM faqat haqiqatan chiqadigan postga (fail-open)
+            llm_meta = await llm_filter.evaluate(view, rendered.text, channel_lang=lang)
+            if llm_meta and llm_meta["decision"] == "drop":
+                status, skip_reason = "skipped", "llm_filter"
         if quiet:
             if d.quiet_policy == "hold":
                 scheduled = quiet_end_after(now, d.quiet_start, d.quiet_end)
@@ -220,6 +225,8 @@ async def plan_destination(db: AsyncSession, d: ChannelDestination, now: datetim
                 "rubric": view.rubric}
         if img_meta:
             meta["image"] = img_meta
+        if llm_meta:
+            meta["llm"] = llm_meta
         post = await insert_post(
             db, destination_id=d.id, kind="alert", dedup_key=f"alert:{ev.id}", event_ids=[ev.id], status=status,
             lang=lang, text=rendered.text, buttons=rendered.buttons, silent=silent, priority=ev.priority,

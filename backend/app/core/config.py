@@ -112,6 +112,12 @@ class Settings(BaseSettings):
     # Rasm tayyor bo'lishini kutish (daqiqa): fon ishchisi maqola rasmini qidiradi; kechiksa — illyustratsiya chiziladi.
     publisher_image_wait_minutes: int = 3
 
+    # LLM-filtr (Claude API): kanalga chiqadigan postlarni saralaydi. Xato/kalit yo'q/o'chiq bo'lsa — fail-open.
+    anthropic_api_key: str | None = None  # MAXFIY
+    llm_filter_enabled: bool = False
+    llm_filter_model: str = "claude-haiku-5-5"
+    llm_filter_min_score: int = 50  # shundan past baho — drop
+
     # Hodisa rasmlari (16:9): maqolaning o'z rasmi (og:image / RSS media) yoki platforma chizgan illyustratsiya.
     media_enabled: bool = True  # fon ishchisi (yangi hodisalar uchun rasm tayyorlash)
     media_dir: str = "media"  # fayllar (nisbiy yo'l — backend papkasidan); git'ga tushmaydi

@@ -1351,6 +1351,11 @@ breached/cracked/darkforums) qanday ma'lumot olish mumkin → saytning o'ziga ki
 
 - [x] **Username moduli → faqat Telegram (Bosqich 13, 2026-11-14)** — tafsilotlar yuqorida ("3-sessiya davomi")
 
+### Publisher LLM-filtr (Claude API)
+- `services/publisher/llm_filter.py` (`judge`, `evaluate`): faqat chiqadigan postga (queued/awaiting_approval) chaqiriladi;
+  `drop` yoki `score < LLM_FILTER_MIN_SCORE` → `skipped / llm_filter`, `meta.llm` har doim yoziladi. Fail-open.
+- Env: `ANTHROPIC_API_KEY`, `LLM_FILTER_ENABLED` (default false), `LLM_FILTER_MODEL`, `LLM_FILTER_MIN_SCORE`.
+
 ## ⚠️ Docker eslatmasi (muhim)
 - `docker-compose.yml` dagi `env_file` qiymatlari konteyner **yaratilganda** muhrlanadi. `.env` dagi MAVJUD kalitni o'zgartirsangiz
   (masalan CORS_ORIGINS), `restart` yetmaydi → konteynerni qayta yaratish kerak:
