@@ -93,6 +93,9 @@ class TgMessage:
     msg_id: int
     text: str
     date: datetime | None
+    has_photo: bool = False
+    vision_image: bytes | None = None  # vision foydali deb topgan rasm — hodisaga biriktiriladi
+    photo_bytes: bytes | None = None  # faqat tg_vision_enabled va rasm-asosiy post; log'ga tushmaydi
 
     @property
     def url(self) -> str:
@@ -181,18 +184,45 @@ def _selected(info: ChatInfo, wanted: list[str]) -> bool:
     return True if not wanted else chat_matches(info, wanted)
 
 
+VISION_MAX_PHOTOS = 15  # bitta yurishda ko'pi bilan shuncha rasm yuklanadi
+VISION_MAX_BYTES = 6 * 1024 * 1024
+VISION_CAPTION_MAX = 20  # shundan qisqa izohli rasm — "rasm-asosiy" post
+
+
+async def _to_message(client, info: ChatInfo, m, budget: list[int]) -> TgMessage | None:
+    """Xabarni TgMessage qiladi; vision yoqilgan bo'lsa rasm-asosiy postning rasmini yuklaydi (`budget[0]` — qolgan
+    yuklashlar soni). Yuklash xatosi yurishni buzmaydi."""
+    text = m.message or ""
+    if not (settings.tg_vision_enabled and getattr(m, "photo", None) and len(text.strip()) < VISION_CAPTION_MAX):
+        return TgMessage(info, m.id, text, m.date) if text else None
+    data: bytes | None = None
+    size = getattr(getattr(m, "file", None), "size", None)
+    if budget[0] > 0 and not (size and size > VISION_MAX_BYTES):
+        budget[0] -= 1
+        try:
+            data = await client.download_media(m, file=bytes)
+        except Exception:  # noqa: BLE001 — rasm yuklanmasa, post avvalgidek (rasmsiz) qaraladi
+            data = None
+        if data and len(data) > VISION_MAX_BYTES:
+            data = None
+    if not text and not data:
+        return None
+    return TgMessage(info, m.id, text, m.date, has_photo=True, photo_bytes=data or None)
+
+
 async def fetch_messages() -> list[TgMessage]:
     """Tanlangan kanal/guruhlardan so'nggi xabarlarni o'qiydi."""
     client = await get_client()
     wanted = settings.tg_chats_list
     out: list[TgMessage] = []
+    budget = [VISION_MAX_PHOTOS]
     async for d, info in iter_chat_dialogs(client, archive=settings.tg_monitor_archived or bool(wanted)):
         if not _selected(info, wanted):
             continue
         try:
             async for m in client.iter_messages(d.entity, limit=settings.tg_messages_per_chat):
-                if m.message:
-                    out.append(TgMessage(info, m.id, m.message, m.date))
+                if (tm := await _to_message(client, info, m, budget)) is not None:
+                    out.append(tm)
         except Exception:
             continue  # ruxsat yo'q / flood-wait — shu chatni o'tkazib yuboramiz
     return out
@@ -257,7 +287,8 @@ async def fetch_chat_messages(chat: str, limit: int, min_id: int = 0) -> list[Tg
     entity, info = found
     client = await get_client()
     out: list[TgMessage] = []
+    budget = [VISION_MAX_PHOTOS]
     async for m in client.iter_messages(entity, limit=limit, min_id=min_id):
-        if m.message:
-            out.append(TgMessage(info, m.id, m.message, m.date))
+        if (tm := await _to_message(client, info, m, budget)) is not None:
+            out.append(tm)
     return out

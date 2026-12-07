@@ -37,6 +37,9 @@ class RawItem:
     # Manbaning qat'iy kategoriyasi (sources.category_id) bu elementga qo'llanmaydi — klassifikator hal qiladi
     # (masalan "leak" Telegram chatining mintaqaga oid bo'lmagan global xabari: har gap "leak" 🔔 bo'lmasin)
     ignore_source_category: bool = False
+    # Manba rasmi baytlari (masalan Telegram rasm-asosiy post). Bazaga/extra'ga yozilmaydi — faqat hodisa yaratilganda
+    # media xizmati orqali EventImage(kind="source") bo'ladi.
+    image: bytes | None = field(default=None, repr=False)
 
 
 @dataclass

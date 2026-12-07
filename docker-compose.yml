@@ -37,6 +37,9 @@ services:
       LLM_FILTER_PROVIDER: ollama
       LLM_FILTER_BASE_URL: http://host.docker.internal:11434
       LLM_FILTER_MODEL: qwen3.5:9b
+      # Rasm-asosiy (matnsiz) TG postlarni vision bilan matnga aylantirish. Rasmni kanalga biriktirish —
+      # alohida TG_VISION_ATTACH_IMAGE (default o'chiq): leak skrinshotlari chiqmasligi uchun.
+      TG_VISION_ENABLED: "true"
     extra_hosts:
       - "host.docker.internal:host-gateway"  # konteynerdan host (Ollama) ga yo'l
     depends_on:

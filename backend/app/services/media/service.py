@@ -112,6 +112,24 @@ async def _demote_generic(db: AsyncSession, url_hash: str, keep_out: int) -> Non
         await _save(db, ev, kind=kind, large=large, small=small, spec=spec, checked=True, error="generic_site_image")
 
 
+def _fit_bytes(data: bytes):
+    from io import BytesIO
+
+    from PIL import Image, ImageOps
+
+    img = Image.open(BytesIO(data))
+    img.load()
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    return ImageOps.pad(img, store.LARGE, color=(12, 14, 20))  # 16:9 ga buzmasdan (chetlari to'ldiriladi)
+
+
+async def attach_source_bytes(db: AsyncSession, ev: EventRecord, data: bytes) -> EventImage:
+    """Ulagich bergan rasm baytlarini hodisaning manba rasmi qiladi (EventImage kind="source", tekshirilgan)."""
+    img = await asyncio.to_thread(_fit_bytes, data)
+    large, small = await asyncio.to_thread(store.encode, img)
+    return await _save(db, ev, kind="source", large=large, small=small, spec=spec_for(ev), checked=True, error=None)
+
+
 async def ensure_image(db: AsyncSession, ev: EventRecord, *, fetch: bool = False) -> EventImage:
     """Hodisaning tayyor rasmi (qator + fayllar). Hech qachon rasmsiz qaytmaydi."""
     row = await db.get(EventImage, ev.id, populate_existing=True)

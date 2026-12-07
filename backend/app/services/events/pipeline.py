@@ -108,6 +108,7 @@ class StoreStats:
     merged: int = 0
     new: int = 0
     records: list[EventRecord] = field(default_factory=list)
+    images: list[tuple[EventRecord, bytes]] = field(default_factory=list)  # manba rasmi baytlari bor yangi hodisalar
     touched_ids: set[int] = field(default_factory=set)  # boshqa manba qo'shilgan mavjud hodisalar
 
 
@@ -256,12 +257,23 @@ async def store_items(
             )
             db.add(rec)
             stats.records.append(rec)
+            if it.image:
+                stats.images.append((rec, it.image))
             if it.channel in DEDUP_CHANNELS:
                 known_news.append((signature(it.title), p.when, rec))
             if it.dedup_key:
                 by_key[it.dedup_key] = rec
         await db.commit()
     stats.new = len(stats.records)
+    if stats.images:
+        from app.services.media import service as media_service
+
+        for rec, data in stats.images:  # rasm biriktirish hech qachon yig'ishni buzmaydi
+            try:
+                await media_service.attach_source_bytes(db, rec, data)
+            except Exception:  # noqa: BLE001
+                log.warning("Telegram rasmini biriktirib bo'lmadi (hodisa %s)", rec.id)
+        await db.commit()
     # Ustuvorlik: yangi hodisalar va boshqa manba qo'shilganlar (xato yig'ishni to'xtatmaydi)
     from app.services.publisher.scoring import recompute_safe
 

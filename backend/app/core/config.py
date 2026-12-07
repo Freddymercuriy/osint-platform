@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     tg_messages_per_chat: int = 30  # har chatdan nechta so'nggi xabar
     tg_uz_filter: bool = True  # faqat O'zbekistonga oid xabarlar
     tg_extra_keywords: str = ""  # qo'shimcha kalit so'zlar, vergul bilan
+    # Rasm-asosiy postlarni lokal vision model (Ollama) bilan matnga aylantirish (llm_filter_provider=ollama kerak)
+    tg_vision_enabled: bool = False
+    # Vision foydali deb topgan rasmni hodisaga manba rasm sifatida biriktirish (sizib chiqqan ma'lumot
+    # skrinshoti kanalga chiqishi mumkin — shuning uchun alohida, sukut bo'yicha o'chiq)
+    tg_vision_attach_image: bool = False
     tg_leak_chats: str = ""  # shu chatlardagi xabarlar "leak" kategoriyasiga tushadi
 
     # Fon yig'uvchi (Events)

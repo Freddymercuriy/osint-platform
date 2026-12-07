@@ -61,8 +61,36 @@ def messages_to_items(messages, leak_keys: list[str], patterns, *, global_scope:
             # "leak" chatidagi mintaqaga oid bo'lmagan suhbat — kategoriyani klassifikator beradi (🔔 oqimi bo'lmasin)
             ignore_source_category=global_scope and not hits,
             extra={"chat_id": m.chat.id},
+            image=getattr(m, "vision_image", None),
         ))
     return items
+
+
+async def _apply_vision(messages, lang: str):
+    """Rasm-asosiy postlar: vision matn chiqarsa — `m.text` shu (izoh bo'lsa uning ostida), rasm hodisaga
+    biriktirish uchun `vision_image` da. Foydasiz / xato — matnsiz post tashlanadi. Fail-open."""
+    from app.core.config import settings
+    from app.services.vision import describe_image
+
+    if not settings.tg_vision_enabled:
+        return messages
+    out = []
+    for m in messages:
+        if m.has_photo and m.photo_bytes:
+            txt = None
+            try:
+                txt = await describe_image(m.photo_bytes, source_lang=lang or "")
+            except Exception:  # noqa: BLE001
+                txt = None
+            if txt:
+                caption = (m.text or "").strip()
+                m.text = f"{caption}\n{txt}" if caption else txt
+                if settings.tg_vision_attach_image:
+                    m.vision_image = m.photo_bytes
+            m.photo_bytes = None
+        if (m.text or "").strip():
+            out.append(m)
+    return out
 
 
 @register
@@ -93,12 +121,14 @@ class TelegramUserConnector(Connector):
             raise RateLimited(f"Telegram FloodWait {exc.seconds} s", retry_after=float(exc.seconds)) from exc
         except (ValueError, errors.RPCError) as exc:
             raise ConnectorError(f"Telegram: {type(exc).__name__}: {exc}") from exc
+        all_messages = messages
+        messages = await _apply_vision(messages, ctx.source.lang)
         # Bitta chat manbasida "leak" kategoriyasi manbaning o'zida (sources.category_id)
         leak_keys = [] if chat else settings.tg_leak_chats_list
         # Global manba: Markaziy Osiyo kalit so'zlari talab qilinmaydi (mavzu filtri — manbaning `cyber_filter`
         # bayrog'ida); kalit so'z topilgan xabar `regional` bo'ladi — asosiy lenta avvalgidek to'liq
         items = messages_to_items(messages, leak_keys, keyword_patterns(), global_scope=ctx.source.scope == "global")
         state = None
-        if chat and messages and not ctx.dry_run:
-            state = {**(ctx.source.state or {}), "last_id": max(m.msg_id for m in messages)}
+        if chat and all_messages and not ctx.dry_run:
+            state = {**(ctx.source.state or {}), "last_id": max(m.msg_id for m in all_messages)}
         return FetchResult(items, None, state=state)

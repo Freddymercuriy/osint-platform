@@ -1415,3 +1415,12 @@ Yuqoridagi "Keyingi qadamlar (tartib bilan)" bo'limiga qarang. Qo'shimcha (ixtiy
 
 - Har bosqichdan keyin: kod → `PROGRESS.md` yangilash → git commit + push.
 - Commit xabarlari qisqa va aniq (ingliz tilida), prefiks bilan: `feat:`, `fix:`, `docs:`, `chore:`.
+
+## Telegram vision (rasm-asosiy postlar) — 2026-12-07
+- `TG_VISION_ENABLED` (sukut false): rasm-asosiy (izohi < 20 belgi) postlar yuklanadi (yurishda ≤ 15 ta, ≤ 6 MB),
+  `app/services/vision.py::describe_image` (Ollama `/api/chat`, `think:false`, `images`) rasmni matnga aylantiradi;
+  `NONE`/xato -> post tashlanadi (fail-open). Matn `m.text` ga tushadi -> oddiy item (kalit so'z, fingerprint, sarlavha).
+- `TG_VISION_ATTACH_IMAGE` (sukut false): `RawItem.image` (baytlar, bazaga yozilmaydi) -> `store_items` yangi hodisa
+  commitidan keyin `media.service.attach_source_bytes` -> `EventImage(kind="source")` + fayl (16:9 pad).
+  Alohida bayroq: `media/source.py` Telegram/leak rasmini ataylab olmaydi (sizib chiqqan namuna kanalga chiqmasin).
+- Test: `backend/tests/test_vision.py`.
