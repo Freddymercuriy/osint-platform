@@ -1354,13 +1354,14 @@ breached/cracked/darkforums) qanday ma'lumot olish mumkin → saytning o'ziga ki
 ### Publisher LLM-filtr
 - `services/publisher/llm_filter.py` (`judge`, `evaluate`): faqat chiqadigan postga (queued/awaiting_approval) chaqiriladi;
   `drop` yoki `score < LLM_FILTER_MIN_SCORE` → `skipped / llm_filter`, `meta.llm` har doim yoziladi. Fail-open.
-- Ikki provayder: `anthropic` (Claude API) va `openai` (OpenAI-mos — lokal **Ollama** yoki DeepSeek bulut).
-  Reasoning modellar uchun `<think>…</think>` tozalanadi; openai yo'li clearnet (Tor'siz), CPU uchun 90s timeout.
+- Provayderlar: `anthropic` (Claude API), `ollama` (lokal Ollama native `/api/chat`, `think:false`+`format:json` —
+  tez, bepul, maxfiy), `openai` (OpenAI-mos `/chat/completions` — DeepSeek bulut va b.). Clearnet (Tor'siz), 90s timeout.
 - Env: `LLM_FILTER_ENABLED` (default false), `LLM_FILTER_MIN_SCORE`, `LLM_FILTER_PROVIDER`, `LLM_FILTER_MODEL`,
   `LLM_FILTER_BASE_URL`, `LLM_FILTER_API_KEY`, `ANTHROPIC_API_KEY`.
-- Lokal Ollama: `docker-compose.yml` → backend `LLM_FILTER_PROVIDER=openai`,
-  `LLM_FILTER_BASE_URL=http://host.docker.internal:11434/v1`, `LLM_FILTER_MODEL=qwen3.5:9b`, `extra_hosts: host-gateway`.
-  Host Ollama `OLLAMA_HOST=0.0.0.0` da tinglashi kerak (systemd override).
+- Lokal Ollama: `docker-compose.yml` → backend `LLM_FILTER_PROVIDER=ollama`,
+  `LLM_FILTER_BASE_URL=http://host.docker.internal:11434`, `LLM_FILTER_MODEL=qwen3.5:9b`, `extra_hosts: host-gateway`.
+  Host Ollama `OLLAMA_HOST=0.0.0.0` da tinglashi kerak (systemd override). qwen3.5 "thinking" modeli — `think:false` shart,
+  aks holda butun budjet reasoning'ga ketib, JSON bo'sh qoladi.
 
 ## ⚠️ Docker eslatmasi (muhim)
 - `docker-compose.yml` dagi `env_file` qiymatlari konteyner **yaratilganda** muhrlanadi. `.env` dagi MAVJUD kalitni o'zgartirsangiz

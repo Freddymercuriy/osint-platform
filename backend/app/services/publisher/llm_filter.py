@@ -1,9 +1,11 @@
 """LLM-filtr: kanalga chiqadigan postni LLM bilan saralaydi.
 
-Ikki provayder:
+Provayderlar:
 - "anthropic" — Claude Messages API (api.anthropic.com), `anthropic_api_key`.
-- "openai"    — OpenAI-mos `/chat/completions` (lokal Ollama yoki DeepSeek bulut), `llm_filter_base_url`
-                (+ ixtiyoriy `llm_filter_api_key`). Ollama uchun kalit shart emas.
+- "ollama"    — lokal Ollama native `/api/chat` (`think:false`, `format:json`), `llm_filter_base_url`
+                (masalan http://host.docker.internal:11434). Kalit shart emas. Thinking o'chirilgani uchun tez.
+- "openai"    — OpenAI-mos `/chat/completions` (DeepSeek bulut va boshqalar), `llm_filter_base_url`
+                (+ `llm_filter_api_key`).
 
 Fail-open: o'chiq / sozlanmagan / tarmoq xatosi / noto'g'ri javob — `None`; oqim hech qachon LLM tufayli to'xtamaydi.
 Clearnet: `trust_env=False` (TOR_PROXY_URL / proxy env'lari ishlatilmaydi). Kalit logga tushmaydi.
@@ -90,12 +92,32 @@ async def _call_anthropic(prompt: str, transport) -> str | None:
     return "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
 
 
+async def _call_ollama(prompt: str, transport) -> str | None:
+    base = (settings.llm_filter_base_url or "").rstrip("/")
+    if not base:
+        return None
+    # Native API: think=False — "thinking" modellar (qwen3, deepseek-r1) o'ylamay darhol JSON beradi (tez);
+    # format=json — content toza JSON bo'ladi.
+    payload = {
+        "model": settings.llm_filter_model, "stream": False, "think": False, "format": "json",
+        "options": {"temperature": 0, "num_predict": 512},
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+    }
+    async with httpx.AsyncClient(trust_env=False, timeout=TIMEOUT_OPENAI, transport=transport) as client:
+        resp = await client.post(f"{base}/api/chat", json=payload)
+    resp.raise_for_status()
+    return (resp.json().get("message") or {}).get("content") or ""
+
+
 async def _call_openai(prompt: str, transport) -> str | None:
     base = (settings.llm_filter_base_url or "").rstrip("/")
     if not base:
         return None
     payload = {
-        "model": settings.llm_filter_model, "max_tokens": 512, "temperature": 0, "stream": False,
+        "model": settings.llm_filter_model, "max_tokens": 1024, "temperature": 0, "stream": False,
+        # JSON rejimi: "thinking" modellar (qwen3, deepseek-r1) o'ylashni alohida maydonga chiqarib, content'ni
+        # toza JSON qiladi (aks holda content bo'sh qolishi mumkin). Ollama va DeepSeek buni qo'llaydi.
+        "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
     }
     headers = {"content-type": "application/json"}
@@ -117,9 +139,9 @@ async def judge(view, rendered_text: str, *, channel_lang: str,
         return None
     prompt = _build_prompt(view, rendered_text, channel_lang)
     provider = (settings.llm_filter_provider or "anthropic").lower()
+    caller = {"ollama": _call_ollama, "openai": _call_openai}.get(provider, _call_anthropic)
     try:
-        raw = await (_call_openai(prompt, transport) if provider == "openai"
-                     else _call_anthropic(prompt, transport))
+        raw = await caller(prompt, transport)
     except Exception as e:  # noqa: BLE001 — fail-open
         log.warning("llm_filter: API xatosi (%s/%s): %s", provider, type(e).__name__, _scrub(str(e))[:200])
         return None

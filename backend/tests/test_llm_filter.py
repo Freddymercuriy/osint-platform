@@ -68,6 +68,22 @@ async def test_openai_provider_strips_think(monkeypatch):
     assert seen[0].url.path.endswith("/chat/completions")
 
 
+async def test_ollama_provider(monkeypatch):
+    """ollama provayder: native /api/chat, message.content."""
+    monkeypatch.setattr(settings, "llm_filter_provider", "ollama")
+    monkeypatch.setattr(settings, "llm_filter_base_url", "http://host.docker.internal:11434")
+    seen: list = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json={"message": {"content": '{"decision":"keep","score":90,"reason":"leak"}'}})
+
+    r = await llm_filter.judge(_view(), "txt", channel_lang="uz", transport=httpx.MockTransport(h))
+    assert r == {"decision": "keep", "score": 90, "reason": "leak"}
+    assert seen[0].url.path.endswith("/api/chat")
+    assert json.loads(seen[0].content)["think"] is False
+
+
 async def test_openai_no_base_url_makes_no_call(monkeypatch):
     def boom(req):
         raise AssertionError("base_url yo'q — chaqirilmasligi kerak")
