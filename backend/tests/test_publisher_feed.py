@@ -13,6 +13,8 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.i18n import t
+from app.services.publisher.render import esc
 from app.models import AdminAlert, BotChat, ChannelDestination, ChannelPost, EventRecord, EventTranslation, Source
 from app.services.publisher import bot, planner, render, sender, stories, updates
 from app.services.publisher.outbox import get_state
@@ -262,20 +264,52 @@ async def test_planner_posts_each_event_once_in_channel_language(db):
     assert "<b>Хакерлар банкка ҳужум қилди</b>" in posts[0].text and posts[0].dedup_key.startswith("alert:")
 
 
-async def test_planner_waits_for_translation_and_never_sends_original(db):
-    d = await _dest(db)
-    ev = await _event(db, uz=None)
+async def test_planner_prefers_channel_language_but_never_drops_untranslated(db, monkeypatch):
+    monkeypatch.setattr(settings, "publisher_translation_required_wait_minutes", 60)
+    d = await _dest(db, enabled_at=datetime.now(UTC) - timedelta(hours=8))
+    note = f"<i>{esc(t('pub_translation_missing', d.lang))}</i>"
+    now = datetime.now(UTC)
+    # (a) yangi + pending — kutadi
+    ev = await _event(db, uid="wait", uz=None)
     assert (await planner.plan(db)).waiting == 1 and await _posts(db, d) == []
+    # (b) tarjima done — kanal tilida
     tr = await db.scalar(select(EventTranslation).where(EventTranslation.event_id == ev.id))
     tr.status, tr.title, tr.summary = "done", "Xakerlar bankka hujum qildi", ""
     await db.commit()
     assert (await planner.plan(db)).created == 1
-    old = await _event(db, uid="old", uz=None, first_seen=datetime.now(UTC) - timedelta(hours=7))
-    d.enabled_at = datetime.now(UTC) - timedelta(hours=8)
+    # (c) failed — darhol asl matn; (e) skipped — asl matn; (d) pending, 61 daqiqa — asl matn
+    failed = await _event(db, uid="failed", title="Failed news", uz=None)
+    skipped = await _event(db, uid="skipped", title="Skipped news", uz=None)
+    late = await _event(db, uid="late", title="Late news", uz=None, first_seen=now - timedelta(minutes=61))
+    for e, st in ((failed, "failed"), (skipped, "skipped")):
+        row = await db.scalar(select(EventTranslation).where(EventTranslation.event_id == e.id))
+        row.status = st
     await db.commit()
     await planner.plan(db)
-    skipped = [p for p in await _posts(db, d) if old.id in p.event_ids]
-    assert skipped[0].status == "skipped" and skipped[0].skip_reason == "translation_missing" and skipped[0].text == ""
+    posts = {p.event_ids[0]: p for p in await _posts(db, d)}
+    assert "Хакерлар банкка ҳужум қилди" in posts[ev.id].text and note not in posts[ev.id].text
+    for e, title in ((failed, "Failed news"), (skipped, "Skipped news"), (late, "Late news")):
+        p = posts[e.id]
+        assert p.status == "queued" and f"<b>{title}</b>" in p.text and note in p.text
+    # (f) EXPIRE dan eski — eskirgan
+    old = await _event(db, uid="old", uz=None, first_seen=now - timedelta(hours=7))
+    await planner.plan(db)
+    posts = await _posts(db, d)
+    old_post = next(p for p in posts if old.id in p.event_ids)
+    assert old_post.status == "expired" and old_post.skip_reason == "stale" and old_post.text == ""
+    assert all(p.skip_reason != "translation_missing" for p in posts)
+
+
+async def test_required_wait_is_clamped_to_expiry(db, monkeypatch):
+    monkeypatch.setattr(settings, "publisher_translation_required_wait_minutes", 100000)
+    d = await _dest(db, enabled_at=datetime.now(UTC) - timedelta(hours=8))
+    now = datetime.now(UTC)
+    await _event(db, uid="x", uz=None, first_seen=now - timedelta(hours=5, minutes=59))
+    old = await _event(db, uid="y", title="Old news", uz=None, first_seen=now - timedelta(hours=7))
+    assert (await planner.plan(db)).waiting == 1  # 5 soat 59 daqiqalik — hali kutadi
+    # clamp'siz 7 soatlik hodisa ham abadiy "kutib" qolardi; clamp bilan — eskirgan deb yopiladi
+    posts = await _posts(db, d)
+    assert len(posts) == 1 and posts[0].event_ids == [old.id] and posts[0].status == "expired"
 
 
 async def test_planner_without_require_translation_falls_back_after_wait(db, monkeypatch):

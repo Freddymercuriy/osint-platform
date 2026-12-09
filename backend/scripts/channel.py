@@ -12,7 +12,8 @@
     docker-compose exec backend python scripts/channel.py reject 15
 
 `--feed` — yangiliklar lentasi: hamma hodisa (global ham), hamma band, brifing/hisobotlarsiz, kuniga 1000 tagacha,
-tunda ovozsiz, faqat kanal tilida (`require_translation`). Har yangi kanal `dry_run` da boshlanadi.
+tunda ovozsiz, kanal tilini afzal ko'radi (`require_translation`: tarjimani uzoqroq kutadi, kelmasa — asl matn izoh
+bilan). Har yangi kanal `dry_run` da boshlanadi.
 """
 
 from __future__ import annotations

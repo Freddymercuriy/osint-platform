@@ -7,9 +7,11 @@ Har yoqilgan (pauzada emas) kanal uchun nomzodlar:
 - davlatlar (bo'sh — mintaqaviy hammasi) yoki `include_global` bo'lsa global; kategoriyalar (bo'sh — hammasi).
 
 Har hodisa bir marta: `dedup_key = alert:<event_id>` (`(destination_id, dedup_key)` noyob — restart / ikki tick zararsiz).
-Til: kanal tilidagi tarjima (`event_translations.status = done`) kutiladi. `require_translation` — tayyor bo'lmaguncha
-kutadi (6 soatdan keyin `skipped / translation_missing`), aks holda `PUBLISHER_TRANSLATION_WAIT_MINUTES` dan keyin asl
-matn izoh bilan. Rejim: `dry_run` — post to'liq tayyorlanib saqlanadi, Telegram'ga chiqmaydi (`skipped / dry_run`);
+Til: kanal tilidagi tarjima (`event_translations.status = done`) kutiladi. Tarjima tayyor bo'lmasa ham yangilik
+tashlab yuborilmaydi: kutish chegarasidan (`require_translation` — `PUBLISHER_TRANSLATION_REQUIRED_WAIT_MINUTES`, aks
+holda `PUBLISHER_TRANSLATION_WAIT_MINUTES`; 6 soatdan oshmaydi) keyin yoki tarjima `failed`/`skipped` bo'lsa darhol —
+asl tilda, "tarjima tayyor emas" izohi bilan.
+Rejim: `dry_run` — post to'liq tayyorlanib saqlanadi, Telegram'ga chiqmaydi (`skipped / dry_run`);
 `review` — `awaiting_approval`; `auto` — `queued`, lekin yagona manbasi yashirin kanal bo'lsa `awaiting_approval`.
 Sokin soatlar (Toshkent): `all_silent` — ovozsiz; `uz_sound` — faqat O'zbekiston kritik ovozli; `hold` — tonggacha.
 Kunlik chegara (`max_instant_per_day`) dan oshgani — `skipped / daily_cap`.
@@ -136,7 +138,9 @@ async def plan_destination(db: AsyncSession, d: ChannelDestination, now: datetim
     img_wait = timedelta(minutes=max(0, settings.publisher_image_wait_minutes))
     corpus = await stories.corpus_for(db, tr_lang, now)
     posted = await _posted_stories(db, d, tr_lang, corpus, now)
-    wait = timedelta(minutes=max(0, settings.publisher_translation_wait_minutes))
+    wait_min = (settings.publisher_translation_required_wait_minutes if d.require_translation
+                else settings.publisher_translation_wait_minutes)
+    wait = min(timedelta(minutes=max(0, wait_min)), EXPIRE)  # EXPIRE dan oshsa — kutib turib eskirib qoladi
     local_now = now.astimezone(_tz()).time()
     quiet = d.quiet_enabled and in_quiet(local_now, d.quiet_start, d.quiet_end)
 
@@ -146,12 +150,6 @@ async def plan_destination(db: AsyncSession, d: ChannelDestination, now: datetim
         ready = tr is not None and tr.status == "done" and bool(tr.title)
         settled = tr is not None and tr.status in ("failed", "skipped")  # tarjima kelmaydi
         if not ready:
-            if d.require_translation:
-                if age < EXPIRE and not settled:
-                    stats.waiting += 1
-                    continue
-                await _skip(db, d, ev, "translation_missing", stats)
-                continue
             if age < wait and not settled:
                 stats.waiting += 1
                 continue

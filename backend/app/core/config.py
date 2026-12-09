@@ -110,6 +110,9 @@ class Settings(BaseSettings):
     tg_bot_token: str | None = None
     publisher_enabled: bool = True  # false — publisher (rejalashtiruvchi, yuboruvchi, poller) butunlay o'chiq
     publisher_translation_wait_minutes: int = 10  # kanal tilidagi tarjimani kutish, keyin asl matn izoh bilan
+    # Kanal tilini afzal ko'radigan kanal (require_translation) uchun uzoqroq kutish; baribir tashlanmaydi — asl matn
+    # izoh bilan chiqadi. 6 soatlik eskirish chegarasidan oshmaydi.
+    publisher_translation_required_wait_minutes: int = 60
     # Platformaning tashqi manzili (https://...). Bo'sh — postlarda "Platformada ochish" tugmasi yo'q (LAN'da ishlaydi).
     public_app_url: str = ""
     # Kanal postlari rasm bilan (sendPhoto + izoh). false — oldingidek faqat matn.

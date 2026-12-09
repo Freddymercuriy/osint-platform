@@ -33,6 +33,26 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   qilib yaratadi (backend yiqiladi, udisks diskni `D1` ga ulaydi). Yechim (sudo, `findmnt --verify` bilan tekshirilgan):
   `UUID=3f4ee029-688b-41e7-8351-7311bd9d3987 /media/ubuntu/D ext4 defaults,nofail,x-systemd.before=docker.service 0 2`.
 
+### Tarjima ishlamasa ham yangilik asl tilida chiqadi (2026-12-09)
+- Egasi talabi: *"agar translate ishlamasa ham qaysi tilda yangilik bo'lsa shu tilda chiqaraveradigan qilib ber"*.
+- **Sayt** — allaqachon shunday (`api/events.py::localize`: so'ralgan til → en → asl matn); tekshirildi: uz/ru/en
+  interfeysda 1 212 hodisa, sarlavhasiz 0. O'zgartirilmadi.
+- **Kanal** (`publisher/planner.py`): `translation_missing` skip olib tashlandi — tarjima yo'qligi sababli post hech
+  qachon tashlanmaydi. Tarjima tayyor bo'lmasa: `require_translation` → `PUBLISHER_TRANSLATION_REQUIRED_WAIT_MINUTES`
+  (yangi, 60), aks holda `PUBLISHER_TRANSLATION_WAIT_MINUTES` (10) kutadi (≤ `EXPIRE` 6 soat); `failed` / `skipped` —
+  kutmaydi; keyin asl tilda "Tarjima hali tayyor emas — asl matn." izohi bilan. `channel.py --feed` (`require_translation:
+  True`) endi "kanal tilini afzal ko'radi". Sabab: tarjima servisi 404 → 3 urinish (~30 daq) → `failed` → `--feed`
+  kanali o'zbekcha bo'lmagan hamma yangilikni tashlardi.
+- E'tibor: `skipped` (manba `translate=false` — yopiq TG guruhlar; yoki `TRANSLATE_ENABLED=false`) hodisalar ham endi
+  `--feed` kanalida asl tilda chiqadi (oddiy kanalda avvaldan shunday); `underground` manbalilari baribir
+  `awaiting_approval`.
+- Testlar (`test_publisher_feed.py`): `test_planner_prefers_channel_language_but_never_drops_untranslated` (pending →
+  kutadi, done → kanal tilida, failed / skipped / 61 daq → asl matn + izoh, 7 soat → `expired`),
+  `test_required_wait_is_clamped_to_expiry`; mutatsiya bilan tekshirildi (clamp yo'q yoki eski skip → mos test
+  yiqiladi). To'liq `pytest`: 632 passed. `test_scheduler.py::test_schedule_unplanned_spreads` bir marta flaky
+  (o'zgarishga aloqasiz; alohida va keyingi yurishda o'tdi).
+- Tarjima servisining o'zi (API `/v1/...`, Bearer token) hali tuzatilmagan — token kutilmoqda.
+
 ### v2 yangilanishi — davom ettirish nuqtasi
 - Ish **`feat/v2-upgrade`** tarmog'ida (`main` ga merge qilinmaydi, force-push yo'q). Har bosqich boshida
   `docs/upgrade-v2-spec.md` ni qayta o'qing; bajarilganlar — `docs/tasks.md` ("v2" bo'limi) va pastdagi "v2 — Bosqich N" yozuvlari.
