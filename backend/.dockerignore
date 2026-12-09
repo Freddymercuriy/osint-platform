@@ -1,0 +1,13 @@
+# Docker build konteksti: maxfiy fayllar va katta keshlar image'ga tushmasin.
+# docker-compose.yml da ./backend:/app bind-mount — ishlab turgan konteyner baribir host'dagi fayllarni ko'radi.
+.env
+.env.*
+!.env.example
+# Telegram sessiyasi (akkauntga to'liq kirish) va hodisa rasmlari keshi (MEDIA_DIR, ~GB)
+data/
+media/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

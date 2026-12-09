@@ -7,9 +7,30 @@
 **Bosqich:** v2 yangilanishi tugadi (Bosqich 0–9) — tarmoq `feat/v2-upgrade` (`main` ga merge qilinmagan; v1 — `main` da).
 GitHub'da **default branch — `feat/v2-upgrade`** (2026-11-16, foydalanuvchi talabi bilan; `main` o'zgarmagan). Spetsifikatsiya: [`docs/upgrade-v2-spec.md`](docs/upgrade-v2-spec.md).
 Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks`** (tekshiruvlar bo'limi olib tashlandi — pastda).
-**Oxirgi yangilanish:** 2026-11-24
+**Oxirgi yangilanish:** 2026-12-09
 
 ## ▶️ DAVOM ETISH UCHUN
+
+### OS qayta o'rnatildi — yangi muhit (2026-12-09)
+- Ubuntu 24.04.5 qayta o'rnatildi (eski tizim diski `nvme0n1` formatlandi). Loyiha — alohida diskda: `/dev/sda1`
+  (ext4, label `D`, UUID `3f4ee029-688b-41e7-8351-7311bd9d3987`) → `/media/ubuntu/D/osint`, `osint.zip` dan tiklangan.
+- O'rnatildi (Ubuntu omboridan): `docker.io` 29.1.3, `docker-compose-v2` 2.40.3 — **`docker compose`** (`docker-compose`
+  buyrug'i yo'q: hujjatlardagi `docker-compose X` → `docker compose X`), `docker-buildx` 0.30.1, `git` 2.43.
+  Foydalanuvchi `docker` guruhida; sessiyaga guruh hali tushmagan bo'lsa — `sg docker -c "docker compose ..."`.
+- **Baza yangidan:** eski postgres volume va `~/osint-backups` eski disk bilan ketdi, `osint.zip` da faqat kod (dump
+  yo'q). Migratsiyalar 0001 → `0027_remove_checks` bo'sh bazaga qo'llandi; 122 manba (116 yoqilgan). Foydalanuvchilar
+  0 — birinchi ro'yxatdan o'tgan (yoki `ADMIN_EMAILS` dagi) admin bo'ladi. `channel_destinations` 0 — bot hech qayerga
+  post qilmaydi, kanallarni admin qayta kiritadi (`dry_run` dan). Housekeeping 10 323 eski hodisa rasmini tozaladi.
+- Saqlanib qoldi: `backend/.env`, `backend/data/tg_session.session` — Telegram ishlayapti (arxivdan 21 manba).
+- Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), `gh`, Node.js.
+- `backend/.dockerignore` qo'shildi: `media/` (~1,3 GB), `data/` (TG sessiya), `.env` image'ga tushmaydi (bind-mount
+  tufayli ishlab turgan konteynerga ta'siri yo'q).
+- Tekshirildi: `/health` 200; token'siz `/api/events` 401, QA token bilan 200 + rasm (`image/jpeg`) 200 (QA hisob
+  o'chirildi); frontend `/` va `/login` 200; birinchi daqiqada 86 hodisa.
+- ⚠️ D disk `/etc/fstab` da yo'q (udisks, login'dan keyin ulanadi). Compose bind-mount'i `Binds` uslubida — qayta
+  yoqilganda Docker disk ulanmasdan backend'ni ko'taradi va `/media/ubuntu/D/osint/backend` ni root diskda bo'sh papka
+  qilib yaratadi (backend yiqiladi, udisks diskni `D1` ga ulaydi). Yechim (sudo, `findmnt --verify` bilan tekshirilgan):
+  `UUID=3f4ee029-688b-41e7-8351-7311bd9d3987 /media/ubuntu/D ext4 defaults,nofail,x-systemd.before=docker.service 0 2`.
 
 ### v2 yangilanishi — davom ettirish nuqtasi
 - Ish **`feat/v2-upgrade`** tarmog'ida (`main` ga merge qilinmaydi, force-push yo'q). Har bosqich boshida
@@ -1401,13 +1422,12 @@ Yuqoridagi "Keyingi qadamlar (tartib bilan)" bo'limiga qarang. Qo'shimcha (ixtiy
 
 ## Muhit eslatmalari ⚙️
 
-- Bu mashinada **`docker compose` v2 yo'q**, faqat eski `docker-compose` v1.29 bor.
-- v1 yangi Docker engine bilan **rebuild**da `KeyError: ContainerConfig` beradi.
-  Yechim: kodni o'zgartirgach `docker-compose restart backend` (bind-mount tufayli kod yangilanadi),
-  yoki to'liq qayta qurish kerak bo'lsa avval `docker-compose down` qilib keyin `up --build`.
-- `gh` CLI `~/.local/bin/gh` da (sudosiz o'rnatilgan). GitHub user: `Freddymercuriy`.
+- **2026-12-09 dan (OS qayta o'rnatildi):** faqat **`docker compose` v2** (2.40). Eski `docker-compose` v1.29 va uning
+  rebuild'dagi `KeyError: ContainerConfig` bug'i endi yo'q. Batafsil — yuqorida "OS qayta o'rnatildi (2026-12-09)".
+- `gh` CLI hozir yo'q (eski `~/.local/bin/gh` OS bilan ketdi) — push uchun qayta o'rnatib `gh auth login`.
+  GitHub user: `Freddymercuriy`.
 - `sudo` parol so'raydi — assistant ishlata olmaydi.
-- Frontend hozircha Docker'siz: `cd frontend && npm run dev` (http://localhost:3000).
+- Frontend — Docker'da (production build). Host'da Node.js yo'q (2026-12-09) — dev rejimi uchun Node 20 kerak.
 - Next.js 14.2.35 (eng so'nggi 14.x). 2 ta npm audit ogohlantirishi qoldi —
   faqat Next 15 da tuzaladi, ishlatilmaydigan funksiyalarga tegishli.
 
