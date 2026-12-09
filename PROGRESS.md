@@ -19,8 +19,9 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   Foydalanuvchi `docker` guruhida; sessiyaga guruh hali tushmagan bo'lsa — `sg docker -c "docker compose ..."`.
 - **Baza yangidan:** eski postgres volume va `~/osint-backups` eski disk bilan ketdi, `osint.zip` da faqat kod (dump
   yo'q). Migratsiyalar 0001 → `0027_remove_checks` bo'sh bazaga qo'llandi; 122 manba (116 yoqilgan). Foydalanuvchilar
-  0 — birinchi ro'yxatdan o'tgan (yoki `ADMIN_EMAILS` dagi) admin bo'ladi. `channel_destinations` 0 — bot hech qayerga
-  post qilmaydi, kanallarni admin qayta kiritadi (`dry_run` dan). Housekeeping 10 323 eski hodisa rasmini tozaladi.
+  0 — admin faqat `ADMIN_EMAILS` dagi email bilan ro'yxatdan o'tgan hisob (ro'yxat bo'sh bo'lsagina birinchi
+  foydalanuvchi; `services/admin_roles.py`). `channel_destinations` 0 — bot hech qayerga post qilmaydi, kanallarni
+  admin qayta kiritadi (`dry_run` dan). Housekeeping 10 323 eski hodisa rasmini tozaladi.
 - Saqlanib qoldi: `backend/.env`, `backend/data/tg_session.session` — Telegram ishlayapti (arxivdan 21 manba).
 - Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), `gh`, Node.js.
 - `backend/.dockerignore` qo'shildi: `media/` (~1,3 GB), `data/` (TG sessiya), `.env` image'ga tushmaydi (bind-mount
