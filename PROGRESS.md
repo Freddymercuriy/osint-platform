@@ -40,7 +40,8 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   interfeysda 1 212 hodisa, sarlavhasiz 0. O'zgartirilmadi.
 - **Kanal** (`publisher/planner.py`): `translation_missing` skip olib tashlandi — tarjima yo'qligi sababli post hech
   qachon tashlanmaydi. Tarjima tayyor bo'lmasa: `require_translation` → `PUBLISHER_TRANSLATION_REQUIRED_WAIT_MINUTES`
-  (yangi, 60), aks holda `PUBLISHER_TRANSLATION_WAIT_MINUTES` (10) kutadi (≤ `EXPIRE` 6 soat); `failed` / `skipped` —
+  (yangi; o'sha kuni 60 → 2), aks holda `PUBLISHER_TRANSLATION_WAIT_MINUTES` (10 → 2) kutadi (≤ `EXPIRE` 6 soat; pastda
+  "Kanal kutishi — 2 daqiqa"); `failed` / `skipped` —
   kutmaydi; keyin asl tilda "Tarjima hali tayyor emas — asl matn." izohi bilan. `channel.py --feed` (`require_translation:
   True`) endi "kanal tilini afzal ko'radi". Sabab: tarjima servisi 404 → 3 urinish (~30 daq) → `failed` → `--feed`
   kanali o'zbekcha bo'lmagan hamma yangilikni tashlardi.
@@ -85,6 +86,22 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   chegarasi; o'zgarishsiz asl kodda ham goh yiqiladi).
 - Jonli (backend restartidan keyin): 11/11 manba navbatdagi yurishda `ok`. Qolgan yagona degraded — Krebs on
   Security (bir martalik DNS xatosi, keyingi muvaffaqiyatli yurishda o'zi tiklanadi).
+
+### Kanal kutishi — 2 daqiqa (2026-12-09)
+- Egasi: *"tarjimani 30 daqiqa kutishni yo'qot ... 2 daqiqa qil, menga vaqt muhim"*, keyin *"rasm kutishini ham
+  2 daqiqaga tushir"*.
+- Sukut qiymatlari (`core/config.py`, `.env.example`, README, spec): `PUBLISHER_TRANSLATION_WAIT_MINUTES` 10 → **2**,
+  `PUBLISHER_TRANSLATION_REQUIRED_WAIT_MINUTES` 60 → **2**, `PUBLISHER_IMAGE_WAIT_MINUTES` 3 → **2** (`backend/.env`
+  ularni bekor qilmaydi). Planner mantig'i o'zgarmadi: ikkala kutish ham `first_seen` dan o'lchanadi va ustma-ust
+  tushadi — eng ko'p kechikish ~2 daqiqa (+ planner tick 30 s); keyin asl matn izoh bilan, maqola rasmi tekshirilib
+  ulgurmasa — illyustratsiya darhol chiziladi.
+- Oldingi ~30 daqiqa sababi: tarjima servisi 404 → 3 urinish (10 + 20 daq) → `failed`, `--feed` kanali shuni kutardi.
+  Tarjima ishchisining qayta urinish siyosati o'zgarmadi (sayt uchun tarjima keyinroq kelishi mumkin).
+- Testlar (`test_publisher_feed.py`, +2): sukut sozlamalarida 1 daq → kutadi, 3 daq → asl matn + izoh bilan
+  `queued`; uchala sukut = 2. To'liq `pytest`: 640 passed.
+- Jonli: restartdan keyin sozlamalar `2 / 2 / 2`; kutib turgan 1 post darhol yuborildi (`yuborildi 1, xato 0`).
+- Taklif (tasdiqlanmagan): maqola rasmi baribir olinmaydigan hodisalar (Telegram / API manbalari, maxfiy kategoriya,
+  .onion / Google News / t.me havolalari) uchun rasm kutishini umuman o'tkazib yuborish.
 - Qolgan muammoli manbalar (so'ralmagan, tegilmadi): abuse.ch URLhaus / ThreatFox (CA) — `blocked`, HTTP 403
   (`ABUSECH_AUTH_KEY` `.env` da bor — kalit rad etilgan bo'lishi mumkin); WeLiveSecurity (ESET) RSS — `down`,
   `SAXParseException`; HIBP breaches — `never_run`.
@@ -293,7 +310,8 @@ vaqt, manba va havola; kanal — "bot lentasi" emas, professional nashr ko'rinis
   muhim", ikkinchi gap tushadi, ma'lumotlar 3 qatorga; tavsiya / ma'lumotlar baribir sig'masa — `followup` posti
   (rasmli postga javob, ovozsiz; asl post chiqmaguncha kutadi, asl post yiqilsa tashlanadi). Telegram rasmni
   rad etsa — zaxira rasm bilan bir marta; HTML xatosi — oddiy matn. `PUBLISHER_PHOTOS=false` — oldingidek matn.
-  Rasm uchun kutish: `PUBLISHER_IMAGE_WAIT_MINUTES` (3) — fon ishchisi maqola rasmini qidirib ulgursin.
+  Rasm uchun kutish: `PUBLISHER_IMAGE_WAIT_MINUTES` (3; 2026-12-09 dan 2) — fon ishchisi maqola rasmini qidirib
+  ulgursin.
 - **Dashboard kartalari** (`EventCard.tsx`, `events/page.tsx`; frontend subagenti, ko'rib chiqildi): to'r — mobil 1,
   `lg` dan 2 ustun; har karta tepasida 16:9 rasm (`image.thumb`, lazy), rasm ustida rubrika (chapda), o'rta+
   jiddiylik / ustuvorlik (o'ngda), pastda "Foto: {nashr}" yoki "Illyustratsiya" (haqiqiy foto deb o'ylanmasin);

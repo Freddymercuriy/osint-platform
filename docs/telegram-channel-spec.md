@@ -75,7 +75,7 @@ Checked in November 2026; confirm each in the docs.
 - Add settings to `core/config.py` and `backend/.env.example`, with Uzbek comments like the existing ones:
   - `TG_BOT_TOKEN`
   - `PUBLISHER_ENABLED` (default true; false switches the whole publisher off)
-  - `PUBLISHER_TRANSLATION_WAIT_MINUTES` (default 10)
+  - `PUBLISHER_TRANSLATION_WAIT_MINUTES` (default 2; `PUBLISHER_TRANSLATION_REQUIRED_WAIT_MINUTES`, default 2, is the same wait for `require_translation` feed channels)
   - `PUBLIC_APP_URL` (empty by default; when set, posts get an "open in the platform" button)
 - Write `services/publisher/bot.py`, a small async Bot API client on `httpx`. It needs `getMe`, `getWebhookInfo`, `getUpdates`, `getChat`, `getChatMember`, `sendMessage`, `sendPhoto`, `editMessageText`, `editMessageReplyMarkup`, `deleteMessage` and `answerCallbackQuery`.
 - Read `ok`, `error_code`, `description` and `parameters` from the JSON body instead of calling `raise_for_status()`. httpx puts the request URL, and with it the token, into its own error text.

@@ -109,16 +109,17 @@ class Settings(BaseSettings):
     # Bo'sh — barcha kanallar faqat dry-run (postlar tayyorlanadi, Telegram'ga yuborilmaydi).
     tg_bot_token: str | None = None
     publisher_enabled: bool = True  # false — publisher (rejalashtiruvchi, yuboruvchi, poller) butunlay o'chiq
-    publisher_translation_wait_minutes: int = 10  # kanal tilidagi tarjimani kutish, keyin asl matn izoh bilan
-    # Kanal tilini afzal ko'radigan kanal (require_translation) uchun uzoqroq kutish; baribir tashlanmaydi — asl matn
-    # izoh bilan chiqadi. 6 soatlik eskirish chegarasidan oshmaydi.
-    publisher_translation_required_wait_minutes: int = 60
+    # Kanal tilidagi tarjimani ko'pi bilan shuncha daqiqa kutish, keyin asl matn izoh bilan chiqadi
+    publisher_translation_wait_minutes: int = 2
+    # `require_translation` (--feed) kanallari uchun ham xuddi shu kutish; tarjima kelmasa post tashlanmaydi — asl
+    # matn izoh bilan chiqadi. 6 soatlik eskirish chegarasidan oshmaydi.
+    publisher_translation_required_wait_minutes: int = 2
     # Platformaning tashqi manzili (https://...). Bo'sh — postlarda "Platformada ochish" tugmasi yo'q (LAN'da ishlaydi).
     public_app_url: str = ""
     # Kanal postlari rasm bilan (sendPhoto + izoh). false — oldingidek faqat matn.
     publisher_photos: bool = True
     # Rasm tayyor bo'lishini kutish (daqiqa): fon ishchisi maqola rasmini qidiradi; kechiksa — illyustratsiya chiziladi.
-    publisher_image_wait_minutes: int = 3
+    publisher_image_wait_minutes: int = 2
 
     # LLM-filtr: kanalga chiqadigan postlarni saralaydi. Xato/kalit yo'q/o'chiq bo'lsa — fail-open.
     llm_filter_enabled: bool = False

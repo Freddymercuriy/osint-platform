@@ -752,3 +752,26 @@ async def test_text_mode_when_photos_are_disabled(db, monkeypatch):
     await sender.send_due(db, c, sleep=_no_sleep)
     assert tg.methods == ["sendMessage"] and tg.sent[0]["link_preview_options"] == {"is_disabled": True}
     await c.aclose()
+
+
+async def test_feed_channel_default_translation_wait_is_two_minutes(db, monkeypatch):
+    # kutish sozlamalari patch qilinmaydi — yangi default (2 daqiqa); rasm kutishi (default 2) aralashmasin
+    monkeypatch.setattr(settings, "publisher_image_wait_minutes", 0)
+    d = await _dest(db, require_translation=True)
+    note = f"<i>{esc(t('pub_translation_missing', d.lang))}</i>"
+    now = datetime.now(UTC)
+    await _event(db, uid="young", title="Young news", uz=None, first_seen=now - timedelta(minutes=1))
+    assert (await planner.plan(db)).waiting == 1 and await _posts(db, d) == []  # 1 daqiqa — hali kutadi
+    old = await _event(db, uid="aged", title="Aged news", uz=None, first_seen=now - timedelta(minutes=3))
+    await planner.plan(db)
+    [p] = await _posts(db, d)  # 3 daqiqa — asl matn izoh bilan
+    assert p.event_ids == [old.id] and p.status == "queued" and "<b>Aged news</b>" in p.text and note in p.text
+
+
+def test_publisher_wait_defaults_are_two_minutes():
+    # egasi talabi: kanal tarjimani ham, maqola rasmini ham ko'pi bilan 2 daqiqa kutadi (conftest rasm kutishini 0 qiladi)
+    from app.core.config import Settings
+
+    keys = ("publisher_translation_wait_minutes", "publisher_translation_required_wait_minutes",
+            "publisher_image_wait_minutes")
+    assert {k: Settings.model_fields[k].default for k in keys} == dict.fromkeys(keys, 2)
