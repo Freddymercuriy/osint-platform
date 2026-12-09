@@ -132,6 +132,8 @@ class Connector:
     uses_tor: ClassVar[bool] = False
     # Bitta yig'ish shundan uzoq davom etsa "degraded" (None — umumiy SLOW_MS; Tor manbalari tabiatan sekin)
     slow_ms: ClassVar[int | None] = None
+    # Eng yangi element STALE_DAYS dan eski bo'lsa "degraded" (False — jim manba nosozlik emas, masalan Telegram chat)
+    stale_check: ClassVar[bool] = True
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """Noto'g'ri sozlama bo'lsa ConfigError."""

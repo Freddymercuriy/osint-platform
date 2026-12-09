@@ -20,10 +20,11 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 - **Baza yangidan:** eski postgres volume va `~/osint-backups` eski disk bilan ketdi, `osint.zip` da faqat kod (dump
   yo'q). Migratsiyalar 0001 → `0027_remove_checks` bo'sh bazaga qo'llandi; 122 manba (116 yoqilgan). Foydalanuvchilar
   0 — admin faqat `ADMIN_EMAILS` dagi email bilan ro'yxatdan o'tgan hisob (ro'yxat bo'sh bo'lsagina birinchi
-  foydalanuvchi; `services/admin_roles.py`). `channel_destinations` 0 — bot hech qayerga post qilmaydi, kanallarni
-  admin qayta kiritadi (`dry_run` dan). Housekeeping 10 323 eski hodisa rasmini tozaladi.
+  foydalanuvchi; `services/admin_roles.py`). `channel_destinations` 0 edi — «osint» kanali qayta ulandi (pastda).
+  Housekeeping 10 323 eski hodisa rasmini tozaladi.
 - Saqlanib qoldi: `backend/.env`, `backend/data/tg_session.session` — Telegram ishlayapti (arxivdan 21 manba).
-- Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), `gh`, Node.js.
+- Keyin o'rnatildi: `gh` 2.45 (egasi login qilgan — `git push` ishlaydi).
+- Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), Node.js.
 - `backend/.dockerignore` qo'shildi: `media/` (~1,3 GB), `data/` (TG sessiya), `.env` image'ga tushmaydi (bind-mount
   tufayli ishlab turgan konteynerga ta'siri yo'q).
 - Tekshirildi: `/health` 200; token'siz `/api/events` 401, QA token bilan 200 + rasm (`image/jpeg`) 200 (QA hisob
@@ -52,6 +53,41 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   yiqiladi). To'liq `pytest`: 632 passed. `test_scheduler.py::test_schedule_unplanned_spreads` bir marta flaky
   (o'zgarishga aloqasiz; alohida va keyingi yurishda o'tdi).
 - Tarjima servisining o'zi (API `/v1/...`, Bearer token) hali tuzatilmagan — token kutilmoqda.
+
+### «osint» kanali qayta ulandi (2026-12-09)
+- Egasi: *"kanalga ma'lumot jo'natmayapti"*. Sabab: yangi bazada `channel_destinations` va `bot_chats` bo'sh. Bot
+  (@messageosi_nt_bot, token joyida, `bot_status=ok`) kanalda avvaldan admin — Telegram `my_chat_member` ni qayta
+  yubormaydi, kanalga post ham yozilmagan → `channel.py add --chat` "bot_chats da yo'q" deb rad etadi.
+- Chat bir martalik skript bilan topildi: `BotClient.get_chat(-1004306867669)` + `updates.discover(..., force=True)`
+  (`getChatMember`; ikkalasi faqat o'qish) → `bot_chats`: kanal «Markaziy OSIYO yangiliklari», bot `administrator`,
+  `can_post_messages`. Skriptsiz yo'l: kanalning istalgan postini botga shaxsiy chatda forward qilish → `chats`.
+- `channel.py add --chat -1004306867669 --name osint --feed` → `set osint lang=uz include_global=false` (2026-11-18
+  dagi sozlama: o'zbek lotin, faqat Markaziy Osiyo) → dry_run preview (bugungi 4 hodisa: o'zbekcha — o'zbek tilida,
+  ruscha / inglizcha — asl tilda + izoh; dry_run'da rasm qo'shilmaydi, fayllari bor) → egasi tasdig'i bilan
+  `set osint mode=auto`. Manzil endi **`[1] osint`** (eskisi `[5]`).
+- Jonli: birinchi haqiqiy post — 17:13 (Toshkent), post 5 (hodisa 1251, Emperador ransomware): `sent`, rasm bilan,
+  inglizcha asl matn + "Tarjima hali tayyor emas" izohi (tarjima `failed` bo'lgach); kanal `ok`.
+- ⚠️ Ollama yo'q → LLM-filtr fail-open: mavzudan tashqari postlar ham chiqadi (preview'da "Sploitus Agency" dan
+  siyosiy matn `regional` / UZ bo'lib o'tdi; u dry_run'da qoldi, yuborilmaydi).
+
+### Jim Telegram chatlari endi "degraded" emas (2026-12-09)
+- Egasi: *"degraded dagi barcha ma'lumot keladiganlarni to'g'irla"*. 11 ta "degraded" manbaning hammasi
+  `telegram_user` chatlari (68, 114–123; asosan arxiv papkasidan, `scope=global`): oxirgi 10 yurishda xato 0,
+  0,4–2,8 s; sabab faqat eskirish qoidasi — chatga 14 kundan beri yangi xabar yozilmagan (`newest_item_at`
+  2025-03-22 … 2026-11-23). Bu RSS uchun mantiqli (to'xtagan lenta — odatda buzilgan havola), chat uchun — yo'q.
+- `Connector.stale_check` (yangi, sukut `True`); `TelegramUserConnector.stale_check = False`.
+  `scheduler._health_after_success(..., stale_check)`: `False` bo'lsa eskirish qoidasi o'tkaziladi (manbada aniq
+  `config.stale_after_days` bo'lsa — baribir qo'llanadi); sekinlik va "oxirgi 10 tadan 3 xato" qoidalari hamma
+  ulagichda avvalgidek. RSS / HTML lentalar uchun o'zgarish yo'q.
+- Testlar (`test_scheduler.py`, +6): bayroqlar; jim chat → ok; aniq `stale_after_days` → degraded; RSS eski lenta →
+  degraded; sekin / 3 xato → degraded; `run_source` bayroqni haqiqatan uzatadi (mutatsiya bilan tekshirildi).
+  To'liq `pytest`: 637 passed, 1 failed — `test_schedule_unplanned_spreads` (ma'lum flaky, 417-qator `next_run_at`
+  chegarasi; o'zgarishsiz asl kodda ham goh yiqiladi).
+- Jonli (backend restartidan keyin): 11/11 manba navbatdagi yurishda `ok`. Qolgan yagona degraded — Krebs on
+  Security (bir martalik DNS xatosi, keyingi muvaffaqiyatli yurishda o'zi tiklanadi).
+- Qolgan muammoli manbalar (so'ralmagan, tegilmadi): abuse.ch URLhaus / ThreatFox (CA) — `blocked`, HTTP 403
+  (`ABUSECH_AUTH_KEY` `.env` da bor — kalit rad etilgan bo'lishi mumkin); WeLiveSecurity (ESET) RSS — `down`,
+  `SAXParseException`; HIBP breaches — `never_run`.
 
 ### v2 yangilanishi — davom ettirish nuqtasi
 - Ish **`feat/v2-upgrade`** tarmog'ida (`main` ga merge qilinmaydi, force-push yo'q). Har bosqich boshida

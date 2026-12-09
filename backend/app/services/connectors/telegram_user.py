@@ -99,6 +99,7 @@ class TelegramUserConnector(Connector):
     title = "Telegram (o'z akkauntingiz orqali)"
     config_fields = ("chat",)
     uses_http = False
+    stale_check = False  # chat jim bo'lishi mumkin — muvaffaqiyatli o'qish nosozlik emas
 
     async def fetch(self, ctx: FetchContext) -> FetchResult:
         from telethon import errors

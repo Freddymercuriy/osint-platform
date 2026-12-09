@@ -298,6 +298,49 @@ async def test_stale_feed_is_degraded(db, monkeypatch):
     assert s.status == "degraded" and s.last_new_items == 0
 
 
+async def test_quiet_feed_is_ok_when_connector_skips_stale_check(db, monkeypatch):
+    # run_source ulagich bayrog'ini (`stale_check`) haqiqatan uzatadi: Telegram kabi ulagichda jimlik nosozlik emas
+    from app.services.connectors.rss import RssConnector
+
+    monkeypatch.setattr(RssConnector, "stale_check", False)
+    s = await _source(db)
+    use_transport(monkeypatch, lambda req: httpx.Response(200, content=rss([("x", "https://feed.example/x", ago(days=60))])))
+    await scheduler.run_source(s.id)
+    assert (await _reload(db, s)).status == "ok"
+
+
+# ---------------------------------------------------------------- sog'liq: stale_check
+def _health(config, *, newest_days=200, latency_ms=500, failures=0, **kw):
+    now = datetime.now(UTC)
+    return scheduler._health_after_success(Source(config=config), latency_ms, now - timedelta(days=newest_days), now,
+                                           failures, **kw)
+
+
+def test_connector_stale_check_flags():
+    from app.services.connectors.rss import RssConnector
+    from app.services.connectors.telegram_user import TelegramUserConnector
+    assert TelegramUserConnector.stale_check is False and RssConnector.stale_check is True
+
+
+def test_quiet_telegram_chat_is_ok():
+    assert _health({"chat": "x"}, stale_check=False) == "ok"
+
+
+def test_quiet_chat_with_explicit_stale_after_days_is_degraded():
+    assert _health({"chat": "x", "stale_after_days": 30}, stale_check=False) == "degraded"
+    assert _health({"chat": "x", "stale_after_days": 365}, stale_check=False) == "ok"
+
+
+def test_default_connector_old_newest_is_degraded():
+    assert _health({"url": "https://feed.example/rss"}) == "degraded"
+
+
+def test_quiet_telegram_chat_still_degraded_when_slow_or_failing():
+    assert _health({"chat": "x"}, stale_check=False, latency_ms=10, slow_ms=5) == "degraded"
+    assert _health({"chat": "x"}, stale_check=False, failures=3) == "degraded"
+    assert _health({"chat": "x"}, stale_check=False, failures=2) == "ok"
+
+
 # ---------------------------------------------------------------- takrorlar: also_reported_by
 async def test_news_duplicate_merged_into_also_reported_by(db, monkeypatch):
     a = await _source(db, name="Source A", config={"url": "https://a.example/rss"}, baseline_done=True)

@@ -190,10 +190,13 @@ async def _fetch(source_view: SourceView, connector, dry_run: bool) -> FetchResu
 
 
 def _health_after_success(source: Source, latency_ms: int, newest, now: datetime, failures_recent: int,
-                          slow_ms: int = SLOW_MS) -> str:
+                          slow_ms: int = SLOW_MS, stale_check: bool = True) -> str:
     if latency_ms > slow_ms or failures_recent >= 3:
         return "degraded"
-    stale_days = int((source.config or {}).get("stale_after_days") or STALE_DAYS)
+    explicit = (source.config or {}).get("stale_after_days")
+    if not stale_check and not explicit:
+        return "ok"  # jim manba (masalan Telegram chat) — aniq stale_after_days berilmasa eskirish qoidasi o'tkaziladi
+    stale_days = int(explicit or STALE_DAYS)
     if newest is not None and newest < now - timedelta(days=stale_days):
         return "degraded"
     return "ok"
@@ -248,7 +251,8 @@ async def run_source(source_id: int, *, manual: bool = False) -> RunSummary:
                 "order by started_at desc limit 10) t where not ok"
             ), {"sid": source_id}) or 0
             source.status = _health_after_success(source, duration, source.newest_item_at, now, failures_recent,
-                                                  slow_ms=connector.slow_ms or SLOW_MS)
+                                                  slow_ms=connector.slow_ms or SLOW_MS,
+                                                  stale_check=getattr(connector, "stale_check", True))
             source.consecutive_failures = 0
             source.down_since = None
             await resolve_alerts(db, source_id, now)
