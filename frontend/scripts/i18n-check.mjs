@@ -3,10 +3,9 @@
 //   node scripts/i18n-check.mjs
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 
-const require = createRequire(import.meta.url);
-const { IntlMessageFormat } = require("intl-messageformat");
+// intl-messageformat 12 — faqat ESM: `import` (createRequire + require Node < 20.19 / 22 da ERR_REQUIRE_ESM beradi)
+const { IntlMessageFormat } = await import("intl-messageformat");
 const dir = new URL("../messages/", import.meta.url).pathname;
 const LOCALES = ["uz", "uz-Cyrl", "ru", "en"];
 
