@@ -1,10 +1,15 @@
+"use client";
+
 import { ArrowLeft, Home, SearchX } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "next-intl";
 import { ButtonLink, Logo } from "@/components/ui";
 
-/** 404 — ilova uslubida, tarjima qilingan; bosh sahifa va panelga yo'l (Next.js'ning inglizcha standart sahifasi o'rniga). */
-export default async function NotFound() {
-  const t = await getTranslations("notFound");
+/**
+ * 404 — ilova uslubida, tarjima qilingan; panel va bosh sahifaga yo'l (Next.js'ning inglizcha standart sahifasi o'rniga).
+ * Client komponent: `ButtonLink` ga ikonka (funksiya) beriladi — server komponentdan buni uzatib bo'lmaydi.
+ */
+export default function NotFound() {
+  const t = useTranslations("notFound");
   return (
     <main id="main" className="grid min-h-screen place-items-center bg-bg px-4 py-12 text-fg">
       <div className="w-full max-w-md text-center">
