@@ -192,6 +192,19 @@ async def _fetch(source_view: SourceView, connector, dry_run: bool) -> FetchResu
     return await connector.fetch(ctx)
 
 
+_DISABLED_REASONS = ("auth_missing", "blocked")  # o'chiq manbada holat — nega o'chiq: kalit yo'q / sayt bloklaydi
+
+
+def _keep_disabled(source: Source) -> None:
+    """O'chiq manba qo'lda ishga tushirilsa: natija (xato, HTTP, run tarixi) yoziladi, lekin rejaga qo'yilmaydi va
+    sog'lik holati (ok / degraded / down) olmaydi — o'chiq manbada holat faqat sababni bildiradi (`auth_missing`,
+    `blocked`) yoki `disabled`. Aks holda o'chiq manba "OK" / "Yomonlashgan" bo'lib hisoblagichlarni buzardi."""
+    if not source.enabled:
+        if source.status not in _DISABLED_REASONS:
+            source.status, source.down_since = "disabled", None
+        source.next_run_at = None
+
+
 def _health_after_success(source: Source, latency_ms: int, newest, now: datetime, failures_recent: int,
                           slow_ms: int = SLOW_MS, stale_check: bool = True) -> str:
     if latency_ms > slow_ms or failures_recent >= 3:
@@ -273,6 +286,7 @@ async def run_source(source_id: int, *, manual: bool = False) -> RunSummary:
             source.next_run_at = now + timedelta(seconds=delay)
             outcome = "not_modified" if result.not_modified else "ok"
             source.last_outcome, source.retry_after_seconds = outcome, None
+            _keep_disabled(source)
             summary.wait_seconds = int(delay)
             summary.ok, summary.outcome, summary.http_status = True, outcome, result.http_status
             summary.items, summary.passed, summary.new, summary.merged = len(raw), len(items), stats.new, stats.merged
@@ -311,6 +325,7 @@ async def run_source(source_id: int, *, manual: bool = False) -> RunSummary:
             source.next_run_at = now + timedelta(seconds=delay)
             retry_after = retry_after_of(error)
             source.last_outcome, source.retry_after_seconds = error.outcome, retry_after
+            _keep_disabled(source)
             summary.outcome, summary.error, summary.http_status = error.outcome, str(error), error.http_status
             summary.retry_after_seconds, summary.wait_seconds = retry_after, int(delay)
             db.add(SourceRun(source_id=source_id, started_at=started, duration_ms=duration,

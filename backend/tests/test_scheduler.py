@@ -636,3 +636,43 @@ async def test_latency_excludes_our_own_politeness_wait(db, monkeypatch):
     s = await _reload(db, s)
     assert r.ok and s.last_latency_ms < 500 and r.duration_ms < 500
 
+
+
+@pytest.mark.parametrize("response,outcome,status", [
+    (lambda: httpx.Response(200, content=rss([("x", "https://feed.example/a", ago(hours=1))])), "ok", "disabled"),
+    (lambda: httpx.Response(500), "error", "disabled"),
+    (lambda: httpx.Response(403), "blocked", "blocked"),  # sabab — nega o'chiq: sayt bloklaydi
+])
+async def test_manual_run_of_disabled_source_keeps_it_disabled(db, monkeypatch, response, outcome, status):
+    # O'chiq manbani qo'lda sinash: natija yoziladi, lekin sog'lik holati (ok/degraded/down) olmaydi va rejaga
+    # qo'yilmaydi; o'chiqlik sababi (blocked / auth_missing) esa holat bo'lib qoladi
+    s = await _source(db, name="Off feed", enabled=False, status="disabled")
+    use_transport(monkeypatch, lambda req: response())
+    r = await scheduler.run_source(s.id, manual=True)
+    s = await _reload(db, s)
+    assert r.outcome == outcome and r.status == status
+    assert s.status == status and s.next_run_at is None
+    assert s.last_outcome == outcome
+    runs = (await db.scalars(select(SourceRun).where(SourceRun.source_id == s.id))).all()
+    assert len(runs) == 1 and runs[0].manual and runs[0].outcome == outcome
+
+
+async def test_migration_0030_marks_disabled_sources(db):
+    import importlib
+
+    from sqlalchemy import text
+
+    mig = importlib.import_module("migrations.versions.0030_disabled_sources_status")
+    now = datetime.now(UTC)
+    off_ok = await _source(db, name="Off but ok", enabled=False, status="ok", next_run_at=now)
+    off_degraded = await _source(db, name="Off but degraded", enabled=False, status="degraded", down_since=now)
+    off_blocked = await _source(db, name="Off and blocked", enabled=False, status="blocked", down_since=now)
+    off_key = await _source(db, name="Off, no key", enabled=False, status="auth_missing")
+    on = await _source(db, name="On and degraded", enabled=True, status="degraded")
+    await db.execute(text(mig.FIX_SQL))
+    await db.commit()
+    got = {s.name: s for s in [await _reload(db, x) for x in (off_ok, off_degraded, off_blocked, off_key, on)]}
+    assert (got["Off but ok"].status, got["Off but ok"].next_run_at) == ("disabled", None)
+    assert (got["Off but degraded"].status, got["Off but degraded"].down_since) == ("disabled", None)
+    assert got["Off and blocked"].status == "blocked" and got["Off and blocked"].down_since is not None  # sabab
+    assert got["Off, no key"].status == "auth_missing" and got["On and degraded"].status == "degraded"
