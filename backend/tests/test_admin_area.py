@@ -85,3 +85,49 @@ async def test_event_facets(client, analyst_headers, db):
     assert {c["value"]: c["count"] for c in f["countries"]} == {"UZ": 2, "KZ": 1}
     assert {c["value"] for c in f["source_langs"]} == {"uz", "ru"}
     assert {c["value"]: c["count"] for c in f["severities"]} == {"info": 1, "high": 1}
+
+
+async def test_event_facets_follow_current_filters(client, analyst_headers, db):
+    # Fasetlar /api/events bilan bir xil filtrlar bilan sanaladi (standart — regional), har o'lchov o'z filtrisiz
+    uz = await db.scalar(select(Source).where(Source.name == "UZCERT"))
+    other = await db.scalar(select(Source).where(Source.name != "UZCERT").order_by(Source.id).limit(1))
+    now = datetime.now(UTC)
+    db.add_all([
+        EventRecord(uid="r1", source="UZCERT", source_id=uz.id, category="vulnerability", title="r1",
+                    url="https://x.example/r1", summary="", lang="uz", countries=["UZ"], channel="news",
+                    severity="high", published=now - timedelta(hours=2)),
+        EventRecord(uid="r2", source="UZCERT", source_id=uz.id, category="data_leak", title="r2",
+                    url="https://x.example/r2", summary="", lang="ru", countries=["KZ"], channel="news",
+                    published=now - timedelta(days=20)),
+        EventRecord(uid="g1", source=other.name, source_id=other.id, category="vulnerability", title="g1",
+                    url="https://x.example/g1", summary="", lang="en", channel="api", scope="global",
+                    published=now - timedelta(hours=1)),
+    ])
+    await db.commit()
+
+    async def facets(qs: str = "") -> dict:
+        r = await client.get(f"/api/events/facets?{qs}", headers=analyst_headers)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def counts(items: list[dict], key: str = "value") -> dict:
+        return {i[key]: i["count"] for i in items}
+
+    f = await facets()
+    assert counts(f["sources"], "label") == {"UZCERT": 2}  # global hodisa standart (regional) ko'rinishda yo'q
+    assert counts(f["scopes"]) == {"regional": 2, "global": 1}  # ko'lam fasetining o'zi ko'lam filtrisiz
+    assert counts((await facets("range=7d"))["categories"]) == {"vulnerability": 1}  # r2 — 20 kun oldin
+
+    f = await facets("category=data_leak")
+    assert counts(f["categories"]) == {"vulnerability": 1, "data_leak": 1}  # tanlangan o'lchov boshqalarni yashirmaydi
+    assert counts(f["countries"]) == {"KZ": 1} and counts(f["source_langs"]) == {"ru": 1}  # boshqalari toraydi
+
+    # Tanlangan manbaning joriy filtrlarda hodisasi yo'q — baribir nomi bilan, 0 bilan qoladi
+    f = await facets(f"scope=global&source={uz.id}")
+    assert {"value": str(uz.id), "label": "UZCERT", "count": 0} in f["sources"]
+    assert counts(f["sources"], "label") == {other.name: 1, "UZCERT": 0}
+
+    # Son ro'yxat bilan mos: facet'dagi raqam = shu variant tanlangandagi /api/events count
+    n = counts((await facets("scope=all&range=7d"))["sources"])[str(uz.id)]
+    listed = (await client.get(f"/api/events?scope=all&range=7d&source={uz.id}", headers=analyst_headers)).json()
+    assert listed["count"] == n == 1

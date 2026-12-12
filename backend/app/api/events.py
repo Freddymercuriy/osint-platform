@@ -267,34 +267,77 @@ class Facets(BaseModel):
     channels: list[FacetItem]
     severities: list[FacetItem]
     scopes: list[FacetItem]
+    categories: list[FacetItem] = []
 
 
 @router.get("/facets", response_model=Facets)
-async def facets(current_user: CurrentUser, db: DbSession) -> Facets:
-    """Filtr paneli uchun mavjud qiymatlar va hodisalar soni (barcha saqlangan hodisalar bo'yicha)."""
-    async def grouped(col, limit: int = 200):
+async def facets(
+    current_user: CurrentUser,
+    db: DbSession,
+    q: str | None = Query(None, max_length=200),
+    category: list[str] | None = Query(None),
+    severity: list[str] | None = Query(None),
+    band: list[str] | None = Query(None),
+    country: list[str] | None = Query(None),
+    channel: list[str] | None = Query(None),
+    source: list[str] | None = Query(None),
+    scope: str | None = Query(None, pattern="^(regional|global|all)$", description="Standart: regional"),
+    source_lang: list[str] | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    range: RangeKey | None = Query(None),  # noqa: A002
+) -> Facets:
+    """Filtr paneli: har o'lchov qiymatlari va hodisalar soni — `GET /api/events` bilan bir xil filtrlar bilan.
+
+    Har o'lchov **o'z filtrisiz** sanaladi (faceted search): son — joriy davr/ko'lam/boshqa filtrlarda shu variant
+    tanlansa nechta hodisa chiqishi (bir o'lchov ichidagi variantlar YOKI bilan qo'shiladi). Tanlangan manba hodisasi
+    qolmasa ham ro'yxatda qoladi (0 bilan) — nomi chip va ro'yxatda ko'rinsin, belgini olib tashlash mumkin bo'lsin.
+    """
+    since = datetime.now(UTC) - RANGES[range] if range and not (date_from or date_to) else None
+    base = dict(
+        categories=_csv(category), severity=_csv(severity), countries=_csv(country), channel=_csv(channel),
+        sources=_csv(source), scope=scope, lang=_csv(source_lang), date_from=date_from, date_to=date_to, q=q,
+        since=since, bands=_csv(band),
+    )
+
+    def without(**dim) -> list:
+        return event_filters(**{**base, **dim})
+
+    async def grouped(col, where: list, limit: int = 200) -> list[FacetItem]:
         rows = (await db.execute(
-            select(col, func.count(EventRecord.id)).group_by(col).order_by(func.count(EventRecord.id).desc()).limit(limit)
+            select(col, func.count(EventRecord.id)).where(*where)
+            .group_by(col).order_by(func.count(EventRecord.id).desc()).limit(limit)
         )).all()
         return [FacetItem(value=str(v), count=n) for v, n in rows if v is not None]
 
-    country = func.unnest(EventRecord.countries).label("c")
-    sub = select(country).subquery()
+    sub = select(func.unnest(EventRecord.countries).label("c")).where(*without(countries=[])).subquery()
     countries = [FacetItem(value=c, count=n) for c, n in (await db.execute(
         select(sub.c.c, func.count()).group_by(sub.c.c).order_by(func.count().desc())
     )).all()]
     src_rows = (await db.execute(
         select(EventRecord.source_id, Source.name, func.count(EventRecord.id))
         .join(Source, Source.id == EventRecord.source_id)
+        .where(*without(sources=[]))
         .group_by(EventRecord.source_id, Source.name).order_by(func.count(EventRecord.id).desc()).limit(300)
     )).all()
+    sources = [FacetItem(value=str(i), label=name, count=n) for i, name, n in src_rows]
+    picked = _csv(source)
+    if picked:  # tanlangan, lekin joriy filtrlarda hodisasi yo'q manbalar
+        have = {s.value for s in sources} | {s.label for s in sources}
+        ids = [int(s) for s in picked if s.isdigit() and s not in have]
+        names = [s for s in picked if not s.isdigit() and s not in have]
+        if ids or names:
+            conds = ([Source.id.in_(ids)] if ids else []) + ([Source.name.in_(names)] if names else [])
+            for i, name in (await db.execute(select(Source.id, Source.name).where(or_(*conds)))).all():
+                sources.append(FacetItem(value=str(i), label=name, count=0))
     return Facets(
-        sources=[FacetItem(value=str(i), label=name, count=n) for i, name, n in src_rows],
+        sources=sources,
         countries=countries,
-        source_langs=await grouped(EventRecord.lang),
-        channels=await grouped(EventRecord.channel),
-        severities=await grouped(EventRecord.severity),
-        scopes=await grouped(EventRecord.scope),
+        source_langs=await grouped(EventRecord.lang, without(lang=[])),
+        channels=await grouped(EventRecord.channel, without(channel=[])),
+        severities=await grouped(EventRecord.severity, without(severity=[])),
+        scopes=await grouped(EventRecord.scope, without(scope="all")),
+        categories=await grouped(EventRecord.category, without(categories=[])),
     )
 
 
