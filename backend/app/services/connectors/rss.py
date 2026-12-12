@@ -49,8 +49,20 @@ def entry_image(e) -> str | None:
     return None
 
 
+_HTML_START = re.compile(rb"^(?:\xef\xbb\xbf)?\s*(?:<!--.*?-->\s*)*(?:<!doctype\s+html|<html)",
+                         re.IGNORECASE | re.DOTALL)
+
+
+def looks_like_html(content: bytes) -> bool:
+    """Javob RSS/Atom emas, HTML sahifa (lenta o'rniga bosh sahifa, xato yoki bot-tekshiruv sahifasi)."""
+    return bool(_HTML_START.match(content[:2048]))
+
+
 async def parse_feed(content: bytes):
     parsed = await asyncio.to_thread(feedparser.parse, content)
+    if not parsed.entries and looks_like_html(content):
+        # feedparser HTML'ni ba'zan xatosiz "bo'sh lenta" deb o'qiydi — manba jimgina "ok, 0 ta" bo'lib qolmasin
+        raise ConnectorError("RSS o'rniga HTML sahifa qaytdi — lenta manzili o'zgargan yoki o'chirilgan bo'lishi mumkin")
     if not parsed.entries and getattr(parsed, "bozo", False):
         raise ConnectorError(f"RSS/Atom o'qilmadi: {type(parsed.get('bozo_exception')).__name__}")
     return parsed

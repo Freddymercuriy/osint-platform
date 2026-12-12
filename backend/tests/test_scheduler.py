@@ -9,13 +9,23 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core.db import engine
 from app.models import Category, EventRecord, Source, SourceRun
 from app.services.connectors.base import CONNECTORS, Connector, FetchResult, register
 from app.services.events import scheduler
 from tests.helpers import ago, fixture_bytes, rss, use_transport
+
+# kz.kursiv.media /feed/ (2026-12-11 dan) qaytaradigan JS proof-of-work challenge sahifasining qisqartirilgan nusxasi:
+# boshida ~9 KB base64 spinner — challenge belgilari 6 KB dan keyin keladi (haqiqiy sahifadagidek)
+JS_POW_CHALLENGE = (
+    '<html><head><meta name="robots" content="noindex, noarchive" /></head><body><div class="gorizontal-vertikal">'
+    '<img src="data:image/gif;base64,' + "R0lGODlhQgBCAPMAAP///wAAAExMTHp6etzc3KCgoPj4+BwcHMLCwgAAAAAA" * 150 + '" /></div>'
+    "<script>function get_jhash(b) {var x = 123456789;var i = 0; var k = 0;for (i = 0; i < 1677696; i++) "
+    "{x = ((x + b) ^ (x + (x % 3) + (x % 17) + b) ^ i) % 16776960;}return k;}"
+    'var p = get_param("__js_p_", "int", 3);</script></body></html>'
+)
 
 
 # ---------------------------------------------------------------- jadval matematikasi
@@ -212,6 +222,8 @@ async def test_long_outage_is_rechecked_hourly_and_banner_clears(db, monkeypatch
     (lambda: httpx.Response(429, headers={"Retry-After": "7200"}), "blocked", "rate_limited"),
     (lambda: httpx.Response(200, html="<html><title>Just a moment...</title>challenge-platform</html>"),
      "blocked", "blocked"),
+    # JS proof-of-work challenge (`__js_p_` cookie + `get_jhash`) — kz.kursiv.media /feed/ 2026-12-11 dan shuni beradi
+    (lambda: httpx.Response(200, html=JS_POW_CHALLENGE), "blocked", "blocked"),
     (lambda: httpx.Response(401), "auth_missing", "auth_missing"),
 ])
 async def test_blocked_and_rate_limited(db, monkeypatch, response, expected_status, expected_outcome):
@@ -230,6 +242,17 @@ async def test_blocked_and_rate_limited(db, monkeypatch, response, expected_stat
         assert r.wait_seconds >= 7200
     else:
         assert s.retry_after_seconds is None and run.retry_after_seconds is None
+
+
+async def test_rss_url_returning_plain_html_is_a_clear_error(db, monkeypatch):
+    # Lenta manzili oddiy HTML sahifa qaytarsa (challenge emas) — SAXParseException o'rniga tushunarli sabab
+    s = await _source(db)
+    use_transport(monkeypatch, lambda req: httpx.Response(
+        200, html="<!DOCTYPE html><html><head><title>Bosh sahifa</title></head><body><p>Yangiliklar</p></body></html>"))
+    r = await scheduler.run_source(s.id)
+    s = await _reload(db, s)
+    assert not r.ok and r.outcome == "error" and s.status == "degraded"  # bitta xato — hali "down" emas
+    assert "RSS o'rniga HTML sahifa" in s.last_error
 
 
 async def test_rate_limit_wait_visible_then_cleared(db, monkeypatch, client, admin_headers):
@@ -411,10 +434,16 @@ async def test_recorded_google_news(db, monkeypatch):
 
 # ---------------------------------------------------------------- rejalashtirish va lock
 async def test_schedule_unplanned_spreads(db):
+    # Migratsiyalar 0014 / 0016 ba'zi manbalarni `now() + random() * 10 min` ga oldindan rejalashtiradi (seed nusxasi
+    # shu holatda) — 5 daqiqalik manbada bu interval chegarasidan oshib, test tasodifan yiqilardi. Test faqat
+    # rejasiz manbalarni taqsimlashni tekshiradi, shuning uchun hammasini rejasiz holatdan boshlaymiz.
+    await db.execute(update(Source).values(next_run_at=None))
+    await db.commit()
     n = await scheduler.schedule_unplanned()
     assert n > 0
     now = datetime.now(UTC)
     rows = (await db.scalars(select(Source).where(Source.enabled))).all()
+    assert n == len(rows)
     assert all(r.next_run_at is not None for r in rows)
     assert all(r.next_run_at <= now + timedelta(seconds=r.interval_seconds + 5) for r in rows)
     assert len({r.next_run_at for r in rows}) == len(rows)  # bir vaqtga to'planmagan

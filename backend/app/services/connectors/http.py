@@ -58,7 +58,11 @@ GATE_WAIT: ContextVar[list[float] | None] = ContextVar("gate_wait", default=None
 _CHALLENGE_MARKERS = (
     "cf-browser-verification", "challenge-platform", "cf_chl_", "just a moment...", "attention required!",
     "g-recaptcha", "h-captcha", "hcaptcha.com", "captcha-delivery", "ddos-guard", "please enable javascript and cookies",
+    # JS proof-of-work tekshiruvi (`__js_p_` cookie, `get_jhash`) — MDH hostinglarida keng tarqalgan (kz.kursiv.media)
+    "get_jhash(", "__js_p_",
 )
+# Challenge sahifalari ko'pincha boshida katta base64 rasm (spinner) saqlaydi — belgilar 6 KB dan keyin qolmasin
+_DATA_URI = re.compile(r"data:[\w.+/-]+;base64,[\w+/=\s]+", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- SSRF
@@ -196,7 +200,7 @@ def looks_like_challenge(resp: httpx.Response) -> bool:
     ctype = resp.headers.get("content-type", "")
     if "html" not in ctype:
         return False
-    head = resp.text[:6000].lower()
+    head = _DATA_URI.sub("data:", resp.text[:65_536])[:6000].lower()
     return any(m in head for m in _CHALLENGE_MARKERS)
 
 

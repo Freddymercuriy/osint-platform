@@ -89,3 +89,20 @@ async def test_daryo_ru_reads_google_news(db, monkeypatch):
     assert len(seen) == 1 and seen[0].url.host == "news.google.com"
     q = parse_qs(urlparse(str(seen[0].url)).query)
     assert q["q"] == ["site:daryo.uz when:7d"] and q["hl"] == ["ru"]
+
+
+async def test_kursiv_reads_google_news_after_js_challenge(db, monkeypatch):
+    # 0028: kz.kursiv.media/feed/ JS bot-tekshiruvi qaytaradi — Google News orqali, saytning o'ziga so'rov yo'q
+    s = await db.scalar(select(Source).where(Source.name == "Kursiv.media (KZ)"))
+    assert s.kind == "google_news" and s.config == {"query": "site:kz.kursiv.media when:7d"} and s.lang == "ru"
+    assert s.interval_seconds == 1800 and not s.baseline_done and "bot-tekshiruvi" in s.notes
+
+    feed = rss([("В Казахстане хакеры атаковали банк - Kursiv Media",
+                 "https://news.google.com/rss/articles/CBMiBBB", ago(hours=1))])
+    seen = use_transport(monkeypatch, lambda req: httpx.Response(200, content=feed,
+                                                                 headers={"content-type": "application/xml"}))
+    r = await scheduler.run_source(s.id)
+    assert r.ok, r.error
+    assert len(seen) == 1 and seen[0].url.host == "news.google.com"
+    q = parse_qs(urlparse(str(seen[0].url)).query)
+    assert q["q"] == ["site:kz.kursiv.media when:7d"] and q["hl"] == ["ru"]
