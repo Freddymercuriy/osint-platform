@@ -33,7 +33,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://osint:osint@db:5432/osint
       # .onion manbalar (onion_html) faqat shu proksi orqali; bo'sh bo'lsa ular "auth_missing" bo'lib turadi
       TOR_PROXY_URL: socks5h://tor:9050
-      # LLM-filtr → host'dagi Ollama (lokal, bepul). Ollama 0.0.0.0 da tinglashi kerak (README: OLLAMA_HOST).
+      # LLM-filtr → host'dagi Ollama (lokal, bepul): systemd --user `deploy/ollama.service`, docker0 da tinglaydi
+      # (OLLAMA_HOST=172.17.0.1:11434 — host.docker.internal shu manzil; LAN'ga ochilmaydi).
       LLM_FILTER_PROVIDER: ollama
       LLM_FILTER_BASE_URL: http://host.docker.internal:11434
       LLM_FILTER_MODEL: qwen3.5:9b

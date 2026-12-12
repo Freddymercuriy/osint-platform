@@ -47,6 +47,12 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   yiqilishi tekshirildi. To'liq `pytest`: **655 passed**.
 - Jonli (restartdan keyin): migratsiya 0028 qo'llandi; tarjima `configured=false`, 404 ogohlantirishlari to'xtadi;
   URLhaus / ThreatFox — `auth_missing`; Kursiv — `google_news`, ok.
+- **Ollama (LLM-filtr + TG vision) tiklandi:** OS qayta o'rnatilgach yo'q edi — LLM-filtr fail-open (mavzudan tashqari
+  postlar ham o'tardi), vision `ConnectError`. Ollama 0.40.22 sudo'siz `~/.local/ollama` ga; systemd --user unit
+  `deploy/ollama.service` (Linger=yes — boot'da o'zi turadi); `OLLAMA_HOST=172.17.0.1:11434` — faqat docker0 (avvalgi
+  `0.0.0.0` LAN'ga ham ochardi). Model `qwen3.5:9b` (Q4_K_M, vision bor): RTX 5070, 100% GPU, ~5,6 GB VRAM. Issiq so'rov
+  ~0,5–0,8 s (≈98 token/s); sovuq start (yuklash + birinchi CUDA JIT) ~40 s — 90 s timeout ichida. Konteyner ulanishi
+  Ollama logida ko'rindi (172.18.0.5 → `/api/chat`; model hali tushmagan paytda 404, endi bor).
 
 ### OS qayta o'rnatildi — yangi muhit (2026-12-09)
 - Ubuntu 24.04.5 qayta o'rnatildi (eski tizim diski `nvme0n1` formatlandi). Loyiha — alohida diskda: `/dev/sda1`
@@ -61,7 +67,9 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   Housekeeping 10 323 eski hodisa rasmini tozaladi.
 - Saqlanib qoldi: `backend/.env`, `backend/data/tg_session.session` — Telegram ishlayapti (arxivdan 21 manba).
 - Keyin o'rnatildi: `gh` 2.45 (egasi login qilgan — `git push` ishlaydi).
-- Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), Node.js.
+- ~~Yo'q: Ollama (LLM-filtr fail-open; vision `ConnectError` → rasm-asosiy postlar o'tkazib yuboriladi), Node.js.~~
+  2026-12-12: Ollama 0.40.22 o'rnatildi (sudo'siz, `~/.local/ollama`, systemd --user `deploy/ollama.service`,
+  `qwen3.5:9b`, RTX 5070 — 100% GPU). Node.js 18.19 bor (Ubuntu ombori).
 - `backend/.dockerignore` qo'shildi: `media/` (~1,3 GB), `data/` (TG sessiya), `.env` image'ga tushmaydi (bind-mount
   tufayli ishlab turgan konteynerga ta'siri yo'q).
 - Tekshirildi: `/health` 200; token'siz `/api/events` 401, QA token bilan 200 + rasm (`image/jpeg`) 200 (QA hisob
@@ -105,8 +113,8 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   `set osint mode=auto`. Manzil endi **`[1] osint`** (eskisi `[5]`).
 - Jonli: birinchi haqiqiy post — 17:13 (Toshkent), post 5 (hodisa 1251, Emperador ransomware): `sent`, rasm bilan,
   inglizcha asl matn + "Tarjima hali tayyor emas" izohi (tarjima `failed` bo'lgach); kanal `ok`.
-- ⚠️ Ollama yo'q → LLM-filtr fail-open: mavzudan tashqari postlar ham chiqadi (preview'da "Sploitus Agency" dan
-  siyosiy matn `regional` / UZ bo'lib o'tdi; u dry_run'da qoldi, yuborilmaydi).
+- ~~⚠️ Ollama yo'q → LLM-filtr fail-open: mavzudan tashqari postlar ham chiqadi (preview'da "Sploitus Agency" dan
+  siyosiy matn `regional` / UZ bo'lib o'tdi; u dry_run'da qoldi, yuborilmaydi).~~ ✅ 2026-12-12 Ollama o'rnatildi.
 
 ### Jim Telegram chatlari endi "degraded" emas (2026-12-09)
 - Egasi: *"degraded dagi barcha ma'lumot keladiganlarni to'g'irla"*. 11 ta "degraded" manbaning hammasi
@@ -1522,7 +1530,8 @@ breached/cracked/darkforums) qanday ma'lumot olish mumkin → saytning o'ziga ki
   `LLM_FILTER_BASE_URL`, `LLM_FILTER_API_KEY`, `ANTHROPIC_API_KEY`.
 - Lokal Ollama: `docker-compose.yml` → backend `LLM_FILTER_PROVIDER=ollama`,
   `LLM_FILTER_BASE_URL=http://host.docker.internal:11434`, `LLM_FILTER_MODEL=qwen3.5:9b`, `extra_hosts: host-gateway`.
-  Host Ollama `OLLAMA_HOST=0.0.0.0` da tinglashi kerak (systemd override). qwen3.5 "thinking" modeli — `think:false` shart,
+  Host Ollama — systemd --user `deploy/ollama.service` (o'rnatish yo'riqnomasi fayl boshida), `OLLAMA_HOST=172.17.0.1:11434`
+  (faqat docker0 — konteynerlar ulanadi, LAN'ga ochilmaydi). qwen3.5 "thinking" modeli — `think:false` shart,
   aks holda butun budjet reasoning'ga ketib, JSON bo'sh qoladi.
 
 ## ⚠️ Docker eslatmasi (muhim)

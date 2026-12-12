@@ -1,0 +1,28 @@
+# OSINT Platform — host'dagi Ollama (LLM-filtr + TG vision) uchun systemd --user unit. sudo kerak emas.
+#
+# O'rnatish (bir marta):
+#   mkdir -p ~/.local/ollama && cd ~/.local/ollama
+#   curl -fsSLO https://github.com/ollama/ollama/releases/download/v0.40.22/ollama-linux-amd64.tar.zst
+#   tar --zstd -xf ollama-linux-amd64.tar.zst && rm ollama-linux-amd64.tar.zst
+#   install -Dm644 deploy/ollama.service ~/.config/systemd/user/ollama.service   # repo ildizidan
+#   systemctl --user daemon-reload && systemctl --user enable --now ollama
+#   loginctl show-user "$USER" -p Linger      # "Linger=yes" — login'siz ham boot'da ishga tushadi
+#   OLLAMA_HOST=172.17.0.1:11434 ~/.local/ollama/bin/ollama pull qwen3.5:9b   # ~6,6 GB, ~/.ollama/models
+#
+# Faqat Docker ko'prigida (docker0, 172.17.0.1) tinglaydi: backend konteyneri `host.docker.internal`
+# (extra_hosts: host-gateway → 172.17.0.1) orqali ulanadi, LAN'ga ochilmaydi. Boot'da docker0 hali bo'lmasa
+# bind xatosi → Restart=always 5 s dan keyin qayta urinadi.
+
+[Unit]
+Description=Ollama (OSINT platform: LLM filter + vision for the backend container)
+After=network-online.target
+
+[Service]
+Environment=OLLAMA_HOST=172.17.0.1:11434
+Environment=OLLAMA_KEEP_ALIVE=30m
+ExecStart=%h/.local/ollama/bin/ollama serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
