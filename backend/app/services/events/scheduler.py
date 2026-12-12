@@ -413,7 +413,8 @@ def translator():
         # O'z servisimiz: URL operator sozlamasidan (foydalanuvchi kiritmaydi) — SSRF filtri va xushmuomalalik
         # pauzasi kerak emas (servis ichki manzilga ko'chirilsa ham ishlaydi)
         state._tr_http = HttpFetcher.create(transport=HTTP_TRANSPORT, ssrf_guard=False, pause_range=(0.0, 0.0))
-    return NllbTranslator(settings.translate_api_url, state._tr_http, timeout=settings.translate_timeout_seconds)
+    return NllbTranslator(settings.translate_api_url, state._tr_http, timeout=settings.translate_timeout_seconds,
+                          token=settings.translate_api_token)
 
 
 async def translation_tick() -> dict:

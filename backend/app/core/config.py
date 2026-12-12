@@ -144,8 +144,11 @@ class Settings(BaseSettings):
     # Manba shuncha soat davomida down/blocked bo'lsa — adminlarga ogohlantirish
     source_down_alert_hours: int = 3
 
-    # Tarjima — o'z NLLB servisimiz (facebook/nllb-200, FLORES-200 kodlari, kalitsiz). Bo'sh URL — tarjimalar "pending".
+    # Tarjima — o'z NLLB servisimiz (DeepCore tarjimon API v1, FLORES-200 kodlari). Bo'sh URL yoki token — tarjimalar
+    # "pending" da qoladi, hodisalar asl tilda.
     translate_api_url: str = "https://translate.deepcore.uz"
+    # `/v1/*` so'rovlari uchun `Authorization: Bearer ...` (token servis administratoridan); MAXFIY — faqat .env
+    translate_api_token: str = ""
     # Bitta so'rov (≤16 matn) kutish vaqti: umumiy GPU servisi band paytda 30–40 s javob beradi
     translate_timeout_seconds: float = 90.0
     translate_enabled: bool = True

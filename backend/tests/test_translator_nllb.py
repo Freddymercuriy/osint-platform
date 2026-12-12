@@ -1,4 +1,4 @@
-"""O'z NLLB tarjima servisi klienti (tarmoqsiz, httpx.MockTransport) va worker bilan bog'lanishi."""
+"""O'z NLLB tarjima servisi klienti — DeepCore API v1 (tarmoqsiz, httpx.MockTransport) va worker bilan bog'lanishi."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.models import EventRecord, EventTranslation, TranslationCache
-from app.services.connectors.base import ConnectorError, RateLimited
+from app.services.connectors.base import AuthMissing, ConnectorError, RateLimited
 from app.services.connectors.http import HttpFetcher
 from app.services.i18n import translator as tr_mod
 from app.services.i18n import worker
@@ -25,6 +25,8 @@ from app.services.i18n.translator import (
 )
 
 BASE = "https://translate.test"
+TOKEN = "test-token-123"
+BATCH = "/v1/translate/batch"
 
 
 @pytest.fixture(autouse=True)
@@ -33,35 +35,35 @@ def _fast(monkeypatch):
     worker.state.__init__()
 
 
-def make(handler, max_input: int = 512) -> tuple[NllbTranslator, list[httpx.Request]]:
-    """Servis: /model + /translate/batch ("<target>:<matn>"); `handler` qolgan holatlarni (yoki hammasini) boshqaradi."""
+def make(handler, max_input: int = 512, token: str = TOKEN) -> tuple[NllbTranslator, list[httpx.Request]]:
+    """Servis: /v1/translate/batch ("<target>:<matn>"); `handler` hamma so'rovlarni boshqaradi."""
     seen: list[httpx.Request] = []
 
     def _h(req: httpx.Request) -> httpx.Response:
         seen.append(req)
-        if req.url.path == "/model":
-            return httpx.Response(200, json={"max_input_length": max_input, "batch_size": 16})
         return handler(req)
 
     http = HttpFetcher.create(transport=httpx.MockTransport(_h), ssrf_guard=False, pause_range=(0.0, 0.0))
-    return NllbTranslator(BASE, http, timeout=5), seen
+    return NllbTranslator(BASE, http, timeout=5, token=token, max_input=max_input), seen
 
 
 def ok(req: httpx.Request) -> httpx.Response:
+    if req.url.path != BATCH or req.headers.get("authorization") != f"Bearer {TOKEN}":
+        return httpx.Response(401 if req.url.path == BATCH else 404, json={"detail": "Not authenticated"})
     body = json.loads(req.content)
     tag = body["target_lang"][:3].upper()
     return httpx.Response(200, json={
-        "source_lang": body["source_lang"], "target_lang": body["target_lang"], "model": "nllb-test",
-        "results": [{"text": t, "translation": f"{tag}:{t}"} for t in body["texts"]],
+        "source_lang": body["source_lang"], "target_lang": body["target_lang"], "segments": len(body["texts"]),
+        "elapsed_ms": 1, "translations": [f"{tag}:{t}" for t in body["texts"]],
     })
 
 
 def batches(seen: list[httpx.Request]) -> list[dict]:
-    return [json.loads(r.content) for r in seen if r.url.path == "/translate/batch"]
+    return [json.loads(r.content) for r in seen if r.url.path == BATCH]
 
 
 # ---------------------------------------------------------------- muvaffaqiyat, kodlar, paketlar
-async def test_success_maps_codes_and_caches_model_info():
+async def test_success_maps_codes_and_sends_bearer_token():
     t, seen = make(ok)
     assert t.configured and t.name == "nllb"
     assert await t.translate(["Salom dunyo"], "uz", "ru") == ["RUS:Salom dunyo"]
@@ -69,8 +71,9 @@ async def test_success_maps_codes_and_caches_model_info():
     sent = batches(seen)
     assert sent[0] == {"texts": ["Salom dunyo"], "source_lang": "uzn_Latn", "target_lang": "rus_Cyrl"}
     assert (sent[1]["source_lang"], sent[1]["target_lang"]) == ("eng_Latn", "kaz_Cyrl")
-    assert sum(r.url.path == "/model" for r in seen) == 1  # max_input_length bir marta so'raladi
-    assert all(r.method == "POST" and not r.headers.get("authorization") for r in seen if r.url.path != "/model")
+    # faqat v1 batch (eski /model va /translate/batch yo'q), har so'rovda Bearer token
+    assert [(r.method, r.url.path) for r in seen] == [("POST", BATCH)] * 2
+    assert all(r.headers["authorization"] == f"Bearer {TOKEN}" for r in seen)
 
 
 @pytest.mark.parametrize("code,nllb", [("uz", "uzn_Latn"), ("ru", "rus_Cyrl"), ("en", "eng_Latn"), ("kk", "kaz_Cyrl"),
@@ -117,9 +120,9 @@ async def test_uzbek_cyrillic_is_transliterated_before_sending():
 
 def _uz_reply(req: httpx.Request) -> httpx.Response:
     body = json.loads(req.content)
-    return httpx.Response(200, json={"source_lang": body["source_lang"], "target_lang": body["target_lang"], "model": "m",
-                                     "results": [{"text": t, "translation": "Toshkentda kiberjinoyatchilar qo'lga olindi"}
-                                                 for t in body["texts"]]})
+    return httpx.Response(200, json={"source_lang": body["source_lang"], "target_lang": body["target_lang"],
+                                     "segments": 1, "elapsed_ms": 1,
+                                     "translations": ["Toshkentda kiberjinoyatchilar qo'lga olindi" for _ in body["texts"]]})
 
 
 @pytest.mark.parametrize("target", ["uz-Cyrl", "uzn_Cyrl"])
@@ -160,9 +163,32 @@ async def test_unsupported_language_sends_nothing():
 
 
 async def test_not_configured():
-    t = NllbTranslator("", http=None)
+    t = NllbTranslator("", http=None, token=TOKEN)
     assert not t.configured
     with pytest.raises(ConnectorError, match="TRANSLATE_API_URL"):
+        await t.translate(["x"], "ru", "en")
+
+
+async def test_missing_token_is_not_configured_and_sends_nothing():
+    t, seen = make(ok, token="  ")
+    assert not t.configured  # worker navbatni ishlatmaydi ("no_key") — servisga 401 yog'dirilmaydi
+    with pytest.raises(AuthMissing, match="TRANSLATE_API_TOKEN"):
+        await t.translate(["x"], "ru", "en")
+    assert seen == []
+
+
+@pytest.mark.parametrize("code", [401, 403])
+async def test_rejected_token_is_auth_missing_without_retry(code):
+    t, seen = make(lambda req: httpx.Response(code, json={"detail": "Invalid token"}))
+    with pytest.raises(AuthMissing, match="TRANSLATE_API_TOKEN") as exc:
+        await t.translate(["x"], "ru", "en")
+    assert exc.value.http_status == code and len(seen) == 1
+    assert TOKEN not in str(exc.value)  # token xato matniga tushmaydi
+
+
+async def test_wrong_response_shape_is_an_error():
+    t, _ = make(lambda req: httpx.Response(200, json={"results": [{"translation": "eski API"}]}))
+    with pytest.raises(ConnectorError, match="1 ta matn uchun 0 ta javob"):
         await t.translate(["x"], "ru", "en")
 
 
@@ -229,14 +255,11 @@ async def test_429_is_rate_limited():
     assert exc.value.retry_after == 90
 
 
-async def test_model_endpoint_down_uses_default_limit():
-    def h(req):
-        return httpx.Response(500) if req.url.path == "/model" else ok(req)
-
-    http = HttpFetcher.create(transport=httpx.MockTransport(h), ssrf_guard=False, pause_range=(0.0, 0.0))
-    t = NllbTranslator(BASE, http)
+async def test_default_chunk_limit_without_model_endpoint():
+    t, seen = make(ok)
     assert await t.translate(["x"], "ru", "en") == ["ENG:x"]
-    assert await t.chunk_chars() == tr_mod.DEFAULT_MAX_INPUT - tr_mod.TOKEN_RESERVE
+    assert t.chunk_chars() == tr_mod.DEFAULT_MAX_INPUT - tr_mod.TOKEN_RESERVE
+    assert all(r.url.path == BATCH for r in seen)  # v1 da GET /model yo'q — so'ralmaydi
 
 
 # ---------------------------------------------------------------- fallback (navbatdan tashqari)
@@ -291,10 +314,12 @@ async def test_scheduler_builds_nllb_translator(monkeypatch):
     from app.services.events import scheduler
 
     monkeypatch.setattr(settings, "translate_api_url", "https://translate.example/")
+    monkeypatch.setattr(settings, "translate_api_token", "tok-1")
     monkeypatch.setattr(settings, "translate_timeout_seconds", 12.0)
     monkeypatch.setattr(scheduler.state, "_tr_http", None)
     t = scheduler.translator()
     assert isinstance(t, NllbTranslator) and t.base_url == "https://translate.example" and t.timeout == 12.0
+    assert t.token == "tok-1" and t.configured
     assert t.http.ssrf_guard is False and t.http.pause_range == (0.0, 0.0)
     assert t.http is not scheduler.state._http  # ulagichlar mijozidan alohida
     await t.http.aclose()
@@ -310,26 +335,23 @@ async def test_timeout_raises_translation_timeout():
         await t.translate(["x"], "ru", "en")
 
 
-async def test_model_failure_is_cached_for_a_while(monkeypatch):
-    calls = {"model": 0}
+async def test_worker_pauses_when_token_is_rejected(db):
+    await _event(db)
+    t, seen = make(lambda req: httpx.Response(401, json={"detail": "Invalid token"}))
+    stats = await worker.process_pending(db, t)
+    assert stats.stopped == "auth" and worker.state.key_rejected and worker.state.paused_until is not None
+    assert len(seen) == 1  # birinchi rad javobidan keyin boshqa paket yuborilmaydi
+    rows = await _rows(db)
+    assert all(r.status == "pending" and r.attempts == 0 for r in rows)  # urinish sarflanmadi
+    again = await worker.process_pending(db, t)
+    assert again.stopped == "paused" and len(seen) == 1
 
-    def h(req):
-        if req.url.path == "/model":
-            calls["model"] += 1
-            return httpx.Response(500)
-        return ok(req)
 
-    http = HttpFetcher.create(transport=httpx.MockTransport(h), ssrf_guard=False, pause_range=(0.0, 0.0))
-    t = NllbTranslator(BASE, http)
-    await t.translate(["a"], "ru", "en")
-    first = calls["model"]  # 5xx — klient o'zi 2 marta qayta uradi
-    assert first >= 1
-    await t.translate(["b"], "ru", "en")
-    assert calls["model"] == first  # har paket oldidan sekin /model kutilmaydi
-    base, _expires = tr_mod._max_input_cache[BASE]
-    tr_mod._max_input_cache[BASE] = (base, 0.0)  # muddat o'tdi — yana so'raladi
-    await t.translate(["c"], "ru", "en")
-    assert calls["model"] > first
+async def test_worker_without_token_sends_nothing(db):
+    await _event(db)
+    t, seen = make(ok, token="")
+    stats = await worker.process_pending(db, t)
+    assert stats.stopped == "no_key" and seen == []
 
 
 class _SlowFake(FakeTranslator):

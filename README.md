@@ -61,8 +61,10 @@ npm run dev                            # tugagach: docker-compose start frontend
   `ENVIRONMENT=development` da ochiq, boshqa muhitda `REGISTRATION_OPEN=true` kerak.
 - Telegram (ixtiyoriy): `TG_API_ID`, `TG_API_HASH` va bir marta login —
   `docker-compose exec backend python scripts/tg_login.py`.
-- Tarjima: o'z NLLB servisimiz, kalit kerak emas — `TRANSLATE_API_URL` (standart `https://translate.deepcore.uz`),
-  `TRANSLATE_TIMEOUT_SECONDS=90`; o'chirish — `TRANSLATE_ENABLED=false`. Holati: admin → Tizim → Tarjima.
+- Tarjima: o'z NLLB servisimiz (DeepCore tarjimon API v1) — `TRANSLATE_API_URL` (standart
+  `https://translate.deepcore.uz`) va **`TRANSLATE_API_TOKEN`** (`/v1/*` uchun Bearer token, servis administratoridan;
+  bo'sh bo'lsa tarjima so'ralmaydi), `TRANSLATE_TIMEOUT_SECONDS=90`; o'chirish — `TRANSLATE_ENABLED=false`.
+  Holati: admin → Tizim → Tarjima.
   O'zbek kirill (`uzn_Cyrl`) — lotin tarjimadan [latin.jaybi.uz](https://latin.jaybi.uz) dvigateli bilan
   (`backend/app/services/i18n/vendor/`, MIT).
 - Hodisa rasmlari (16:9; dashboard kartalari va Telegram postlari): maqolaning o'z rasmi (RSS media / og:image)

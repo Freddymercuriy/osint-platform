@@ -1,4 +1,11 @@
-"""Tarjima provayderi: o'z NLLB servisimiz (facebook/nllb-200), kalitsiz — `TRANSLATE_API_URL`.
+"""Tarjima provayderi: o'z NLLB servisimiz (facebook/nllb-200) — DeepCore tarjimon API v1.
+
+Manzil `TRANSLATE_API_URL`, token `TRANSLATE_API_TOKEN` (faqat `backend/.env`; logga / javobga tushmaydi).
+API 3.x: `POST /v1/translate/batch` {texts, source_lang, target_lang} → {translations: [...], segments, elapsed_ms};
+barcha `/v1/*` so'rovlari `Authorization: Bearer <token>` talab qiladi. Eski API (`/translate/batch`, `GET /model`)
+servisdan olib tashlangan (404). Token bo'sh — klient "sozlanmagan": navbat so'rov yubormaydi, qatorlar `pending`
+da qoladi, hodisalar asl tilda ko'rsatiladi. 401 / 403 — `AuthMissing` (worker tanaffus qiladi, admin panelda
+"token rad etildi").
 
 Servis FLORES-200 / NLLB til kodlarini kutadi (`uzn_Latn`, `rus_Cyrl`, `eng_Latn` ...), platforma esa ISO kodlarini
 ishlatadi (`uz`, `ru`, `en` ...) — `NLLB_CODES` jadvali (NLLB kodlarining o'zi ham qabul qilinadi). Manba tili har doim
@@ -13,34 +20,33 @@ latin.jaybi.uz dvigateli (`vendor/uztranslit.py`) bilan almashtiriladi — manba
 - `translate_or_original` — navbatdan tashqaridagi to'g'ridan-to'g'ri chaqiruvlar uchun: xatoda ogohlantirish yozib
   asl matnni qaytaradi.
 
-Paketlar: `/translate/batch` ga ≤ 64 matn; `max_input_length` (`GET /model`, token) dan uzun matnlar gaplar bo'yicha
-bo'linadi (belgilar soni ≤ tokenlar — xavfsiz chegara) va tarjimadan keyin qayta birlashtiriladi. `/model` javob
-bermasa — standart chegara olinadi va 10 daqiqa so'ralmaydi (sekin servisda har paket oldidan kutib qolmaslik uchun).
+Paketlar: `/v1/translate/batch` ga ≤ 64 matn; `max_input` (token, standart 512) dan uzun matnlar gaplar bo'yicha
+bo'linadi (belgilar soni ≤ tokenlar — xavfsiz chegara) va tarjimadan keyin qayta birlashtiriladi. v1 da `GET /model`
+yo'q — chegara klientda (servis o'zi ham uzun matnni segmentlarga bo'ladi, shuning uchun bu faqat ehtiyot chorasi).
 Qayta urinish: ulanish xatosi va 5xx — 2 marta (1 s, 2 s + jitter); timeout (`TranslationTimeout` — worker paketni
-bo'lib qayta yuboradi) va 422 — qayta urinilmaydi.
+bo'lib qayta yuboradi), 401 / 403 (`AuthMissing`) va 422 — qayta urinilmaydi.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
 import re
-import time
 from typing import Protocol
 
 import httpx
 
-from app.services.connectors.base import ConfigError, ConnectorError, RateLimited
+from app.services.connectors.base import AuthMissing, ConfigError, ConnectorError, RateLimited
 from app.services.connectors.http import HttpFetcher, parse_retry_after
 from app.services.i18n.text import is_cyrillic, uz_to_cyrillic, uz_to_latin
 
 log = logging.getLogger("osint.i18n")
 
-MAX_STRINGS = 64  # /translate/batch: texts maxItems = 64 (servis sxemasi)
+BATCH_PATH = "/v1/translate/batch"
+MAX_STRINGS = 64  # bitta /v1/translate/batch so'rovidagi matnlar (worker paketlari bundan ham kichik — 16)
 MAX_CHARS = 12_000  # worker paketidagi belgilar — bitta so'rovning GPU vaqtini (va timeout xavfini) cheklaydi
-DEFAULT_MAX_INPUT = 512  # `GET /model` javob bermasa
+DEFAULT_MAX_INPUT = 512  # NLLB kirish chegarasi (token)
 TOKEN_RESERVE = 8  # til belgisi va </s> uchun zaxira
 RETRIES = 2
 RETRY_BASE = 1.0  # soniya; testlar 0 qiladi
@@ -61,9 +67,6 @@ UZN = "uzn_Latn"
 UZ_CYRILLIC = frozenset({"uz-cyrl", "uz_cyrl", "uzn_cyrl"})
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
-# base_url → (max_input_length, amal qilish muddati — time.monotonic; servis javobi — cheksiz, standart qiymat — vaqtincha)
-_max_input_cache: dict[str, tuple[int, float]] = {}
-MODEL_RETRY_SECONDS = 600.0
 
 
 class UnsupportedLanguage(ConnectorError):
@@ -147,14 +150,17 @@ def _detail(resp: httpx.Response) -> str:
 class NllbTranslator:
     name = "nllb"
 
-    def __init__(self, base_url: str | None, http: HttpFetcher, timeout: float = 30.0) -> None:
+    def __init__(self, base_url: str | None, http: HttpFetcher, timeout: float = 30.0, token: str | None = None,
+                 max_input: int = DEFAULT_MAX_INPUT) -> None:
         self.base_url = (base_url or "").rstrip("/")
         self.http = http
         self.timeout = timeout
+        self.token = (token or "").strip()
+        self.max_input = max_input
 
     @property
     def configured(self) -> bool:
-        return bool(self.base_url)
+        return bool(self.base_url and self.token)
 
     async def translate(self, texts: list[str], source: str, target: str) -> list[str]:
         if not texts:
@@ -167,7 +173,9 @@ class NllbTranslator:
             return list(texts)
         if not self.base_url:
             raise ConnectorError("TRANSLATE_API_URL sozlanmagan")
-        limit = await self.chunk_chars()
+        if not self.token:
+            raise AuthMissing("TRANSLATE_API_TOKEN sozlanmagan — tarjima servisi (/v1) token talab qiladi")
+        limit = self.chunk_chars()
         pieces: list[str] = []
         spans: list[tuple[int, int]] = []
         for text in texts:
@@ -182,38 +190,28 @@ class NllbTranslator:
         result = [" ".join(out[start:start + n]) for start, n in spans]
         return [uz_to_cyrillic(r) for r in result] if to_cyr else result
 
-    async def chunk_chars(self) -> int:
-        """Bitta bo'lakning belgilar chegarasi: `max_input_length` (token) − zaxira.
-
-        Servis javobi jarayon davomida keshlanadi; javob bo'lmasa standart qiymat `MODEL_RETRY_SECONDS` ga keshlanadi.
-        """
-        hit = _max_input_cache.get(self.base_url)
-        if hit is None or hit[1] <= time.monotonic():
-            try:
-                data = await self._request("GET", "/model")
-                hit = (int(data.get("max_input_length") or DEFAULT_MAX_INPUT), math.inf)
-            except (ConnectorError, ValueError, TypeError) as exc:
-                log.warning("Tarjima servisi /model javob bermadi (%s) — %d token deb olinadi, %d daqiqadan keyin "
-                            "qayta so'raladi", exc, DEFAULT_MAX_INPUT, MODEL_RETRY_SECONDS // 60)
-                hit = (DEFAULT_MAX_INPUT, time.monotonic() + MODEL_RETRY_SECONDS)
-            _max_input_cache[self.base_url] = hit
-        return max(64, hit[0] - TOKEN_RESERVE)
+    def chunk_chars(self) -> int:
+        """Bitta bo'lakning belgilar chegarasi: `max_input` (token) − zaxira (belgilar soni ≤ tokenlar)."""
+        return max(64, self.max_input - TOKEN_RESERVE)
 
     async def _batch(self, texts: list[str], src: str, tgt: str) -> list[str]:
-        data = await self._request("POST", "/translate/batch",
+        data = await self._request("POST", BATCH_PATH,
                                    json={"texts": texts, "source_lang": src, "target_lang": tgt})
-        results = data.get("results") or []
-        if len(results) != len(texts):
-            raise ConnectorError(f"Tarjima servisi: {len(texts)} ta matn uchun {len(results)} ta javob")
-        return [r.get("translation") or "" for r in results]
+        results = data.get("translations")
+        if not isinstance(results, list) or len(results) != len(texts):
+            got = len(results) if isinstance(results, list) else 0
+            raise ConnectorError(f"Tarjima servisi: {len(texts)} ta matn uchun {got} ta javob")
+        return [r if isinstance(r, str) else "" for r in results]
 
     async def _request(self, method: str, path: str, **kwargs) -> dict:
         url = self.base_url + path
         timeout = httpx.Timeout(self.timeout, connect=min(10.0, self.timeout))
+        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         for attempt in range(RETRIES + 1):
             last = attempt == RETRIES
             try:
-                resp = await self.http.request(method, url, raise_errors=False, timeout=timeout, **kwargs)
+                resp = await self.http.request(method, url, raise_errors=False, timeout=timeout, headers=headers,
+                                               **kwargs)
             except ConfigError:
                 raise  # taqiqlangan manzil va h.k. — takrorlash ma'nosiz
             except ConnectorError as exc:
@@ -233,6 +231,10 @@ class NllbTranslator:
             if code == 422:
                 raise TranslationRequestError(f"Tarjima servisi so'rovni rad etdi (422): {_detail(resp)}",
                                               http_status=422)
+            if code in (401, 403):
+                # token yo'q / noto'g'ri / bekor qilingan — qayta urinish foydasiz; worker tanaffus qiladi
+                raise AuthMissing(f"Tarjima servisi tokenni rad etdi (HTTP {code}) — TRANSLATE_API_TOKEN ni tekshiring",
+                                  http_status=code)
             if code == 429:
                 raise RateLimited("Tarjima servisi: juda ko'p so'rov (429)", http_status=429,
                                   retry_after=parse_retry_after(resp.headers.get("retry-after")) or 60)
