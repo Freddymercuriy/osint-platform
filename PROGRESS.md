@@ -54,6 +54,47 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   ~0,5–0,8 s (≈98 token/s); sovuq start (yuklash + birinchi CUDA JIT) ~40 s — 90 s timeout ichida. Konteyner ulanishi
   Ollama logida ko'rindi (172.18.0.5 → `/api/chat`; model hali tushmagan paytda 404, endi bor).
 
+### UI QA (brauzer, 4 til × 2 tema × desktop/mobil) va tuzatishlar (2026-12-12, tun)
+- Alohida QA o'tishi (faqat o'qish) 18 ta kamchilik topdi; hammasi kod bilan tekshirildi va tuzatildi:
+  - **Drawer va tasdiqlash oynasi viewport'da emas, sahifa o'ramida edi** (kategoriya tahriri, Tizim → foydalanuvchilar):
+    `animate-fade-in` `fill-mode: both` transform qoldirib, `position: fixed` uchun containing block yaratardi.
+    `tailwind.config.ts` → `backwards`; `categories/Drawer.tsx` va `system/shared.tsx::ConfirmDialog` — `createPortal`
+    (body), fon aylanmaydi, fokus `preventScroll`.
+  - **Filtr variantlari sonlari natijaga mos emas edi** (BugAlerts 1 840 → 0 ta): `/api/events/facets` endi
+    `/api/events` bilan bir xil filtrlarni qabul qiladi (standart — regional), har o'lchov o'z filtrisiz sanaladi,
+    `categories` faseti qo'shildi, tanlangan manba 0 bilan qoladi. Events va Dashboard filtrlari joriy filtrlarni
+    yuboradi (kategoriya soni ham fasetdan, `Category.event_count` emas).
+  - Manbalar jadvali: amallar ustuni `sticky` (1280–1920 da ko'rinmas edi); ulagich turlari interfeys tilida
+    (`adminSources.kinds.*`); muvaffaqiyatdan keyingi "degraded" sababi ko'rinadi (eskirgan / sekin / beqaror).
+  - **O'chiq manba qo'lda ishga tushirilsa sog'lik holatini olardi** (NewsNow — OK, CERT.TJ — Yomonlashgan, o'chiq
+    bo'lsa ham): `scheduler._keep_disabled` — o'chiq manbada holat faqat sabab (`auth_missing`, `blocked`) yoki
+    `disabled`, rejaga qo'yilmaydi. Migratsiya **`0030_disabled_sources_status`** mavjud qatorlarni tuzatadi.
+    Tizim kartasidagi holat chiplari boshqa sahifalardagi tartibda.
+  - **Telegram shovqini**: `connectors/tg_text.py` (ikkala TG ulagichi) — bot buyruqlari (`/s evisa.e-gov.kg` "Yuqori /
+    sizib chiqish" bo'lib tushardi) va guruh botining kutib olish xabarlari saqlanmaydi; sarlavhada kanal banneri
+    ("🕷 mu6tx Bugs Alerts" — 1 841 hodisa) va bezak qatorlari o'tkaziladi, CVE ogohlantirishida `CVE-…: tavsif`.
+    Faqat yangi xabarlarga ta'sir qiladi — bazadagi eski shovqinli hodisalar o'zgartirilmadi.
+  - Tarjima: kartada `failed` uchun ham izoh ("Tarjima qilib bo'lmadi — asl matn"); migratsiya
+    **`0029_requeue_translate_404`** eski API 404 tufayli `failed` bo'lgan ~7 900 qatorni `pending` ga qaytaradi
+    (token qo'yilgach o'zi tarjima bo'ladi).
+  - Grafiklar: ECharts aria o'chirildi (inglizcha "This is a chart… NaN" tarjima qilingan sarlavhani bosib ketardi),
+    nom tashqi o'ramda.
+  - Filtrlar: "Asl til" uz'da kod emas nom (`adminSources.langs`); teskari sana oralig'ida xato matni
+    (`common.dateRangeInvalid`, `aria-invalid`); dashboard "Hammasini tozalash" o'z sanalarini saqlaydi; dashboard'dan
+    nom bilan kelgan manba Events ro'yxatida belgilangan; ochiladigan ro'yxat — checkbox semantikasi + ↓/↑/Home/End.
+  - Mayda: admin tablaridagi keraksiz vertikal scrollbar; `app/not-found.tsx` (tarjima qilingan 404); o'z hisobini
+    adminlikdan tushirish/o'chirish tugmalari o'chiq + izoh; sessiya bor bo'lsa `/login`, `/register` → `/dashboard`;
+    KPI yorliqlari 2 qatorgacha; Telegram nishoni bo'laklarga bo'linmaydi; landing 3 ustun; uz/ru so'zlar
+    ("yana N ta hodisa", "Qahrabo", "Все"), kategoriya belgilari nomlari tarjimada (`adminCategories.icons.*`).
+- Tekshiruv: backend — yangi testlar (fasetlar, o'chiq manba, 0029/0030 SQL, TG shovqini/sarlavha), har biri
+  tuzatishsiz yiqilishi ko'rildi; frontend — `tsc`, i18n (904 kalit × 4 til), kontrast, `next build`; brauzerda dev
+  server (:3001) orqali har bir tuzatish ko'rib chiqildi.
+- **Host'da backend testlari** (docker exec mavjud bo'lmaganda): `~/.cache/osint-venv312` (Python 3.12 + requirements,
+  konteyner bilan bir xil) — `cd backend && ~/.cache/osint-venv312/bin/python -m pytest -q -p no:cacheprovider`
+  (conftest standarti `localhost:5432`, alohida `osint_test_*` baza).
+- **Joylashtirish kutilmoqda:** `docker compose up -d --build frontend` (yangi UI) va `docker compose up -d backend`
+  (0029/0030 migratsiyalari, fasetlar, TG filtri, `.env` dagi `TRANSLATE_API_TOKEN`).
+
 ### OS qayta o'rnatildi — yangi muhit (2026-12-09)
 - Ubuntu 24.04.5 qayta o'rnatildi (eski tizim diski `nvme0n1` formatlandi). Loyiha — alohida diskda: `/dev/sda1`
   (ext4, label `D`, UUID `3f4ee029-688b-41e7-8351-7311bd9d3987`) → `/media/ubuntu/D/osint`, `osint.zip` dan tiklangan.
