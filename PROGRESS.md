@@ -11,6 +11,43 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 
 ## ▶️ DAVOM ETISH UCHUN
 
+### Platforma tekshiruvi va tuzatishlar (2026-12-12, kechqurun)
+- Egasi: *"osint platformni tekshir va kamchiliklarni bartaraf et"*. Tekshirildi: konteynerlar, backend logi (3 soat),
+  manbalar sog'lig'i (bazadan), to'liq `pytest`, frontend `tsc` / i18n / kontrast, UI (brauzerda, alohida QA o'tishi).
+- **Tarjima butunlay ishlamas edi:** DeepCore servisi API'ni `/v1/*` ga ko'chirgan va Bearer token talab qiladi
+  (`/translate/batch`, `GET /model` → 404; 3 soatda ~2 600 ogohlantirish, 7 884 qator `failed`). Klient
+  (`services/i18n/translator.py`) v1 ga o'tkazildi: `POST /v1/translate/batch` → `translations: [...]`,
+  `Authorization: Bearer <TRANSLATE_API_TOKEN>` (yangi sozlama, `core/config.py`, `.env.example`; `backend/.env` ga bo'sh
+  qator qo'shildi). `GET /model` so'rovi olib tashlandi (v1 da yo'q) — bo'lak chegarasi klientda (512 token).
+  Token bo'sh — `configured=false`: navbat servisga umuman murojaat qilmaydi (log toza), hodisalar asl tilda. 401/403 —
+  `AuthMissing` (qayta urinilmaydi, worker 1 soat tanaffus, admin panelda "token rad etildi"). Admin → Tizim → Tarjima
+  matnlari (4 til) `TRANSLATE_API_TOKEN` ni ko'rsatadi. **Token kutilmoqda** — egasi `backend/.env` ga yozadi, keyin
+  `docker compose up -d backend` (env_file o'zgargani uchun konteyner qayta yaratiladi) va admin → Tarjima →
+  "Xatolarni qayta urinish" (yoki 6 soat ichida o'zi qayta navbatga).
+- **abuse.ch URLhaus / ThreatFox:** kalit rad etilgan — API `403 {"query_status": "unknown_auth_key"}` (host va
+  konteynerdan tekshirildi). Endi bu `blocked` emas, `auth_missing` + "https://auth.abuse.ch/ dan yangi Auth-Key oling"
+  (`connectors/abusech.py::_send`). Kalitsiz 403 — avvalgidek `blocked`. **Yangi kalit kerak** (`ABUSECH_AUTH_KEY`).
+- **Kursiv.media (KZ):** 2026-12-11 dan `/feed/` RSS o'rniga JS proof-of-work tekshiruvi (`__js_p_`, `get_jhash`; 200
+  text/html) — manba `down` (SAXParseException) edi. Chetlab o'tilmaydi: migratsiya **`0028_kursiv_google_news`** —
+  `google_news` (`site:kz.kursiv.media when:7d`, 1800 s), saytga so'rov yo'q (0026 dagi Daryo kabi). Jonli: 100 ta
+  element, 1 tasi filtrdan o'tib mavjud hodisaga qo'shildi.
+- **Challenge aniqlash:** `connectors/http.py` — yangi belgilar (`get_jhash(`, `__js_p_`) va base64 `data:` URI'lar
+  skanerdan oldin olib tashlanadi (Kursiv sahifasida belgilar 9 KB spinner rasmidan keyin, 6 KB oynadan tashqarida edi).
+  `connectors/rss.py::parse_feed` — lenta o'rniga HTML kelsa (feedparser uni ba'zan xatosiz "bo'sh lenta" deb o'qiydi)
+  "RSS o'rniga HTML sahifa qaytdi" xatosi; manba jimgina "ok, 0 ta" bo'lib qolmaydi.
+- **Flaky test tuzatildi:** `test_schedule_unplanned_spreads` — migratsiyalar 0014/0016 seed'dagi manbalarni
+  `now() + random() * 10 min` ga rejalashtirgan, test esa ularni ham interval chegarasida tekshirardi. Test endi hamma
+  manbani rejasiz holatdan boshlaydi (kodda xato yo'q edi). 6/6 yurish o'tdi.
+- **Frontend `npm run test:i18n`** Node 18 da `ERR_REQUIRE_ESM` bilan yiqilardi (`intl-messageformat` 12 — faqat ESM) —
+  `await import(...)`. Host'da endi Node 18.19 bor (Ubuntu ombori); `tsc`, i18n (841 kalit × 4 til), kontrast — OK.
+- `backend/.env`: buzilgan qator (`LLM_FILTER_ENABLED=true# Telegram "Arxiv" ...` — izoh bilan yopishib qolgan, pastda
+  dublikati bor) izohga aylantirildi; nusxa `.env.bak-20261212-190750`.
+- Testlar (+13): tarjima v1 (Bearer, yo'l, javob shakli, token yo'q / rad etilgan, worker tanaffusi), abuse.ch
+  `unknown_auth_key`, JS challenge (haqiqiy sahifa o'lchamida), HTML-lenta, Kursiv migratsiyasi; har biri tuzatishsiz
+  yiqilishi tekshirildi. To'liq `pytest`: **655 passed**.
+- Jonli (restartdan keyin): migratsiya 0028 qo'llandi; tarjima `configured=false`, 404 ogohlantirishlari to'xtadi;
+  URLhaus / ThreatFox — `auth_missing`; Kursiv — `google_news`, ok.
+
 ### OS qayta o'rnatildi — yangi muhit (2026-12-09)
 - Ubuntu 24.04.5 qayta o'rnatildi (eski tizim diski `nvme0n1` formatlandi). Loyiha — alohida diskda: `/dev/sda1`
   (ext4, label `D`, UUID `3f4ee029-688b-41e7-8351-7311bd9d3987`) → `/media/ubuntu/D/osint`, `osint.zip` dan tiklangan.

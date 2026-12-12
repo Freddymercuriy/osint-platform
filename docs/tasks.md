@@ -98,6 +98,7 @@ Belgilar: ✅ bajarildi · 🔄 jarayonda · ⬜ kutilmoqda
 - ✅ Bosqich 9 — Xavfsizlik (rate limiting, QA hisobi o'chirildi), testlar, hujjatlar
 - ✅ Keyin: Events `range` (soat aniqligida), `TRUSTED_PROXIES` / `X-Forwarded-For`, tarix hisoblagichi
 - ✅ Tarjima provayderi: Google Cloud Translation → o'z NLLB servisi (`TRANSLATE_API_URL`, kalitsiz)
+- ✅ Tarjima klienti DeepCore API v1 ga (`/v1/translate/batch`, Bearer `TRANSLATE_API_TOKEN`) — 2026-12-12; token kutilmoqda
 - ✅ O'zbek kirill (`uzn_Cyrl`): NLLB `uzn_Latn` + latin.jaybi.uz dvigateli (lotin ↔ kirill)
 - ✅ `translit_uz` → jaybi dvigateli; interfeysda "Ўзбекча" (`uz-Cyrl`) tili — xabarlar `uz.json` dan generatsiya
 - ✅ Telegram "Arxiv" papkasidagi barcha kanal/guruhlar kuzatiladi (`TG_MONITOR_ARCHIVED`, avtomatik manbalar)
