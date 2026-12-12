@@ -12,6 +12,7 @@ import re
 from bs4 import BeautifulSoup
 
 from app.services.connectors.base import ConfigError, Connector, FetchContext, FetchResult, RawItem, register
+from app.services.connectors.tg_text import is_noise, pick_title
 from app.services.events.filters import _clean, _parse_iso
 
 TITLE_LIMIT = 140
@@ -37,10 +38,10 @@ def parse_channel(html: str, source_name: str) -> list[RawItem]:
         if text_el is None:
             continue
         lines = _lines(text_el)
-        if not lines:
+        if not lines or is_noise("\n".join(lines)):  # bo'sh / bot buyrug'i / kutib olish xabari
             continue
         first = lines[0]
-        title = first[:TITLE_LIMIT] + ("..." if len(first) > TITLE_LIMIT else "")
+        title = pick_title(lines, source_name, limit=TITLE_LIMIT)
         body = " ".join(lines[1:]) if len(lines) > 1 else first
         time_el = msg.select_one("a.tgme_widget_message_date time")
         items.append(RawItem(

@@ -22,6 +22,7 @@ from app.services.connectors.base import (
     RawItem,
     register,
 )
+from app.services.connectors.tg_text import is_noise, pick_title
 from app.services.events.filters import _kw_regex, _match_snippet, _UZ_PATTERNS
 
 
@@ -45,13 +46,12 @@ def messages_to_items(messages, leak_keys: list[str], patterns, *, global_scope:
         if patterns and not hits and not global_scope:
             continue
         fingerprint = re.sub(r"\W+", "", m.text.lower())[:200]
-        if fingerprint in seen:
+        if fingerprint in seen or is_noise(m.text):  # bot buyrug'i / kutib olish xabari — hodisa emas
             continue
         seen.add(fingerprint)
-        first = m.text.strip().split("\n")[0]
         is_leak = bool(leak_keys) and tg.chat_matches(m.chat, leak_keys)
         items.append(RawItem(
-            title=first[:140] + ("..." if len(first) > 140 else ""),
+            title=pick_title(m.text.strip().split("\n"), m.chat.title, limit=140),
             url=m.url, summary=snippet, published=m.date,
             source_name=f"TG: {m.chat.title}"[:128],
             category="leak" if is_leak else None,
