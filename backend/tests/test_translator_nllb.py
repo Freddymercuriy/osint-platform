@@ -434,3 +434,28 @@ async def test_transient_failures_are_requeued_later_permanent_are_not(db):
     rows = await _rows(db)
     assert all(r.status == "failed" and r.next_attempt_at is None for r in rows)
     assert await worker.requeue_due_failed(db, datetime.now(UTC) + timedelta(days=1)) == 0
+
+
+async def test_migration_0029_requeues_only_obsolete_api_404_failures(db):
+    # Eski klient /translate/batch → 404: qatorlar pending ga qaytadi; boshqa sababli xatolar tegilmaydi
+    import importlib
+
+    from sqlalchemy import text
+
+    mig = importlib.import_module("migrations.versions.0029_requeue_translate_404")
+    await _event(db)
+    rows = await _rows(db)
+    assert len(rows) >= 2
+    obsolete, other = rows[0], rows[1]
+    await db.execute(EventTranslation.__table__.update().where(EventTranslation.__table__.c.id == obsolete.id).values(
+        status="failed", attempts=3, error="Tarjima servisi: HTTP 404 (/translate/batch)"))
+    await db.execute(EventTranslation.__table__.update().where(EventTranslation.__table__.c.id == other.id).values(
+        status="failed", attempts=3, error="422: bad"))
+    await db.commit()
+
+    await db.execute(text(mig.REQUEUE_SQL))
+    await db.commit()
+    got = {r.id: r for r in (await db.scalars(
+        select(EventTranslation).execution_options(populate_existing=True))).all()}
+    assert (got[obsolete.id].status, got[obsolete.id].attempts, got[obsolete.id].error) == ("pending", 0, None)
+    assert (got[other.id].status, got[other.id].error) == ("failed", "422: bad")
