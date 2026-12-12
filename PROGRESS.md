@@ -7,7 +7,7 @@
 **Bosqich:** v2 yangilanishi tugadi (Bosqich 0–9) — tarmoq `feat/v2-upgrade` (`main` ga merge qilinmagan; v1 — `main` da).
 GitHub'da **default branch — `feat/v2-upgrade`** (2026-11-16, foydalanuvchi talabi bilan; `main` o'zgarmagan). Spetsifikatsiya: [`docs/upgrade-v2-spec.md`](docs/upgrade-v2-spec.md).
 Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks`** (tekshiruvlar bo'limi olib tashlandi — pastda).
-**Oxirgi yangilanish:** 2026-12-09
+**Oxirgi yangilanish:** 2026-12-12
 
 ## ▶️ DAVOM ETISH UCHUN
 
@@ -105,6 +105,35 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 - Qolgan muammoli manbalar (so'ralmagan, tegilmadi): abuse.ch URLhaus / ThreatFox (CA) — `blocked`, HTTP 403
   (`ABUSECH_AUTH_KEY` `.env` da bor — kalit rad etilgan bo'lishi mumkin); WeLiveSecurity (ESET) RSS — `down`,
   `SAXParseException`; HIBP breaches — `never_run`.
+
+### Yig'uvchi internet uzilishidan keyin to'xtab qolmaydi (2026-12-12)
+- Egasi: *"ishga tushir"*. Konteynerlar ishlab turgan edi, lekin yig'uvchi 2026-12-11 11:28 UTC dan beri birorta
+  manbani tekshirmagan, oxirgi hodisa 11:23 da, kanalga oxirgi post 10:53 da (~24 soat bo'shliq).
+- Sabab: 11:25 da internet/DNS uzildi. Ulanishlar uzoq kutib qoldi va DB pool (5 + 10) to'ldi
+  (`QueuePool limit ... reached`, 11:30). Pool'ni asosan Events sahifasining `/api/telegram/status` so'rovlari to'ldirdi:
+  ular Telegram'ga ulanishni (~1 daqiqa) kutayotganda ham baza ulanishini ushlab turardi. Bunga Telegram'ni kutayotgan
+  manba yurishlari ham qo'shildi. Natijada sikldagi `due_sources` `TimeoutError` berdi, bu xato `_loop` dan chiqib
+  ketdi va vazifa butunlay tugadi. Hech narsa uni qayta ishga tushirmadi: yig'uvchining advisory lock'i bo'shab qolgan,
+  publisher'niki esa tirik edi. Publisher o'zining `_supervise` i tufayli tirik qoldi.
+- Tuzatish (`services/events/scheduler.py`): har qadam o'z `try/except` ida. Xatoli qadam o'tkaziladi, lock saqlanadi
+  va keyingi qadamda qayta uriniladi. Logda birinchi xato traceback bilan, keyingilari bir qatorda, tiklanganda
+  "Yig'uvchi sikli tiklandi" chiqadi. Lock olish ham himoyalangan, `schedule_unplanned` muvaffaqiyatsiz bo'lsa qayta
+  uriniladi. Yangi `_supervise()` (publisher'dagi kabi) sikldan chiqib ketgan har qanday xatoda, hatto hech kim
+  so'ramagan `CancelledError` da ham, siklni `LOOP_RESTART_SECONDS` (60 s) dan keyin qayta ishga tushiradi.
+  Faqat `stop()` to'xtatadi (`Task.cancelling()`).
+- `api/telegram.py` `/status`: hisoblash so'rovidan keyin `await db.commit()` qilinadi va ulanish Telegram'ga
+  murojaatdan oldin pool'ga qaytadi.
+- Testlar (+5): pool `TimeoutError` dan keyin sikl tirik qoladi va lock'ni ushlab turadi; supervisor `RuntimeError` va
+  begona `CancelledError` dan keyin qayta ishga tushiradi, bekor qilinsa to'xtaydi; `start()` / `stop()`;
+  `/api/telegram/status` Telegram chaqiruvi paytida DB ulanishini ushlamaydi. Har biri tuzatishsiz yiqilishi
+  tekshirildi. To'liq `pytest`: 645 passed.
+- Ma'lum flaky test: `test_schedule_unplanned_spreads` taxminan har ikki yurishda bir yiqiladi. Migratsiya 0016
+  Telegram manbasiga `now() + random() * 10 min` qo'yadi, test esa ≤ interval (5 min) + 5 s kutadi. Kodga bog'liq
+  emas, tegilmadi.
+- Jonli: birinchi restartdan keyin 20 daqiqada 116 manba tekshirildi, 278 yangi hodisa, kanalga 5 post. Yangi kod
+  bilan restartdan keyin ikkala advisory lock (yig'uvchi + publisher) olingan, manbalar yig'ilmoqda.
+- Qolgan imkoniyat (qilinmadi): `run_source` tarmoqdan o'qish paytida ham DB sessiyasini ushlab turadi (8 tagacha
+  parallel). Uzilishda bu pool'ni band qiladi, lekin endi yig'uvchini to'xtatmaydi.
 
 ### v2 yangilanishi — davom ettirish nuqtasi
 - Ish **`feat/v2-upgrade`** tarmog'ida (`main` ga merge qilinmaydi, force-push yo'q). Har bosqich boshida

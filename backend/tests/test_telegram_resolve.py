@@ -155,3 +155,41 @@ async def test_status_reports_monitored_source_counts(db, client, admin_headers,
     body = (await client.get("/api/telegram/status", headers=admin_headers)).json()
     assert body["sources"] - before["sources"] == 2 and body["global_sources"] - before["global_sources"] == 1
     assert body["authorized"] is False
+
+
+async def test_status_releases_db_connection_before_telegram_call(client, admin_headers, monkeypatch):
+    """Telegram so'rovi (internet uzilsa ~1 daqiqa kutadi) paytida so'rov DB ulanishini ushlab turmaydi — 2026-12-11 da
+    sahifaning shunday so'rovlari pool'ni to'ldirib, yig'uvchini to'xtatgan edi."""
+    from sqlalchemy import event
+
+    from app.core.db import engine
+
+    pool = engine.sync_engine.pool
+    held = [0]
+    seen: list[int] = []
+
+    def checkout(*_a):
+        held[0] += 1
+
+    def checkin(*_a):
+        held[0] -= 1
+
+    class FakeClient:
+        async def get_me(self):
+            return SimpleNamespace(first_name="Test", last_name=None, username="osint_test", id=1)
+
+    async def fake_get_client():
+        seen.append(held[0])
+        return FakeClient()
+
+    monkeypatch.setattr(tg, "is_configured", lambda: True)
+    monkeypatch.setattr(tg, "get_client", fake_get_client)
+    event.listen(pool, "checkout", checkout)
+    event.listen(pool, "checkin", checkin)
+    try:
+        r = await client.get("/api/telegram/status", headers=admin_headers)
+    finally:
+        event.remove(pool, "checkout", checkout)
+        event.remove(pool, "checkin", checkin)
+    assert r.status_code == 200 and r.json()["authorized"] is True
+    assert seen == [0]

@@ -42,6 +42,9 @@ async def tg_status(current_user: AdminUser, db: DbSession) -> TgStatus:
     counts = (await db.execute(select(
         func.count(Source.id), func.count(Source.id).filter(Source.scope == "global")
     ).where(enabled_tg))).one()
+    # Bazadan o'qish tugadi — ulanish pool'ga qaytadi. Quyidagi Telegram so'rovi internet uzilganda ~1 daqiqa kutadi;
+    # sahifa bu holatni har necha soniyada so'raydi va 2026-12-11 da shunday so'rovlar pool'ni to'ldirib qo'ygan.
+    await db.commit()
     base = dict(
         configured=tg.is_configured(),
         session=tg.session_exists(),

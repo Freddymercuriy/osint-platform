@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import random
 from datetime import UTC, datetime, timedelta
 
@@ -429,6 +431,98 @@ async def test_advisory_lock_single_holder():
     finally:
         await c1.close()
         await c2.close()
+
+
+def _keep_scheduler_state(monkeypatch):
+    """Sikl testlari umumiy `scheduler.state` ni o'zgartiradi — test oxirida asl qiymatlar qaytadi."""
+    for name in ("running", "lock_held", "started_at", "last_tick", "last_error", "_task"):
+        monkeypatch.setattr(scheduler.state, name, getattr(scheduler.state, name))
+
+
+async def test_loop_survives_transient_db_error(monkeypatch):
+    """2026-12-11: internet uzilib DB pool to'lganda `due_sources` TimeoutError berdi va sikl butunlay to'xtadi —
+    yangiliklar ~24 soat yig'ilmadi. Endi xatoli qadam o'tkaziladi, sikl lock'ni ushlab davom etadi."""
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    _keep_scheduler_state(monkeypatch)
+    calls: list[datetime] = []
+
+    async def flaky_due(now, limit=50):
+        calls.append(now)
+        if len(calls) <= 2:
+            raise PoolTimeout("QueuePool limit of size 5 overflow 10 reached, connection timed out")
+        return []
+
+    async def noop(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(scheduler, "due_sources", flaky_due)
+    monkeypatch.setattr(scheduler, "translation_tick", noop)
+    monkeypatch.setattr(scheduler, "housekeeping", noop)
+    monkeypatch.setattr(scheduler, "start_media_tick", lambda: None)
+    monkeypatch.setattr(scheduler, "STARTUP_DELAY", 0)
+    monkeypatch.setattr(scheduler, "TICK_RANGE", (0.01, 0.01))
+    task = asyncio.create_task(scheduler._loop())
+    try:
+        for _ in range(500):
+            if len(calls) >= 4 or task.done():
+                break
+            await asyncio.sleep(0.01)
+        assert not task.done()  # xatodan keyin sikl tirik
+        assert len(calls) >= 4 and scheduler.state.running and scheduler.state.lock_held
+        assert "TimeoutError" in (scheduler.state.last_error or "")
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert not scheduler.state.running and not scheduler.state.lock_held  # stop: lock bo'shatildi
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("kutilmagan"), asyncio.CancelledError()], ids=["error", "stray-cancel"])
+async def test_supervisor_restarts_loop_unless_stopped(monkeypatch, exc):
+    """Sikldan chiqib ketgan xato (hatto hech kim so'ramagan CancelledError) yig'uvchini to'xtatmaydi — sikl qayta
+    ishga tushadi; faqat vazifani bekor qilish (stop) to'xtatadi."""
+    _keep_scheduler_state(monkeypatch)
+    runs: list[int] = []
+
+    async def fake_loop():
+        runs.append(1)
+        if len(runs) == 1:
+            raise exc
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(scheduler, "_loop", fake_loop)
+    monkeypatch.setattr(scheduler, "LOOP_RESTART_SECONDS", 0.01)
+    task = asyncio.create_task(scheduler._supervise())
+    for _ in range(300):
+        if len(runs) >= 2 or task.done():
+            break
+        await asyncio.sleep(0.01)
+    assert len(runs) == 2 and not task.done()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.05)
+    assert len(runs) == 2  # to'xtatilgandan keyin qayta ishga tushmadi
+
+
+async def test_start_and_stop_run_the_supervised_loop(monkeypatch):
+    _keep_scheduler_state(monkeypatch)
+    started = asyncio.Event()
+
+    async def fake_loop():
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(scheduler, "_loop", fake_loop)
+    monkeypatch.setattr(scheduler.settings, "events_poll_enabled", True)
+    scheduler.start()
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        assert scheduler.state._task is not None and not scheduler.state._task.done()
+    finally:
+        await scheduler.stop()
+    assert scheduler.state._task is None
 
 
 async def test_cloudflare_522_named_in_events_status(db, monkeypatch, client, analyst_headers):

@@ -17,6 +17,7 @@ Tasodifiy vaqt yukni tarqatish va manba limitlaridan pastda qolish uchun; u bot-
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import random
@@ -58,6 +59,8 @@ RATE_LIMIT_BLOCKED_AFTER = 3600  # sayt shuncha soniya (Retry-After) kutishni so
 SLOW_MS = 15_000
 STALE_DAYS = 14  # lentaning eng yangi elementi shundan eski bo'lsa — "degraded"
 HOUSEKEEPING_EVERY = 600
+STARTUP_DELAY = 3.0  # ilova to'liq ishga tushsin
+LOOP_RESTART_SECONDS = 60  # sikl kutilmaganda to'xtasa — shuncha soniyadan keyin qayta ishga tushadi
 
 # Testlar almashtiradi
 HTTP_TRANSPORT = None
@@ -521,59 +524,91 @@ async def try_lock(conn: AsyncConnection) -> bool:
     return bool(got)
 
 
+async def _close_quietly(conn: AsyncConnection) -> None:
+    with contextlib.suppress(Exception):
+        await conn.close()
+
+
+async def _acquire_lock() -> AsyncConnection | None:
+    """Advisory lock'li ulanish; lock boshqa jarayonda band bo'lsa None (ulanish yopiladi)."""
+    conn = await engine.connect()
+    try:
+        if await try_lock(conn):
+            return conn
+    except Exception:
+        await _close_quietly(conn)
+        raise
+    await _close_quietly(conn)
+    return None
+
+
+async def _tick(tasks: set[asyncio.Task]) -> None:
+    """Bir qadam: vaqti kelgan manbalar, rasmlar, tarjima navbati, housekeeping."""
+    now = datetime.now(UTC)
+    state.last_tick = now
+    for sid in await due_sources(now):
+        t = asyncio.create_task(_guarded_run(sid), name=f"source-{sid}")
+        tasks.add(t)
+        t.add_done_callback(tasks.discard)
+    start_media_tick()
+    try:
+        await translation_tick()
+    except Exception:
+        log.exception("Tarjima navbati xatosi")
+    if time.monotonic() - state._last_housekeeping > HOUSEKEEPING_EVERY:
+        state._last_housekeeping = time.monotonic()
+        try:
+            await housekeeping()
+        except Exception:
+            log.exception("Housekeeping xatosi")
+
+
 async def _loop() -> None:
     state.running = True
     state.started_at = datetime.now(UTC)
-    await asyncio.sleep(3)  # ilova to'liq ishga tushsin
+    await asyncio.sleep(STARTUP_DELAY)
     lock_conn: AsyncConnection | None = None
     tasks: set[asyncio.Task] = set()
+    plan_pending = False
+    failures = 0
     try:
         while True:
-            if lock_conn is None:
-                lock_conn = await engine.connect()
-                if not await try_lock(lock_conn):
-                    await lock_conn.close()
-                    lock_conn = None
+            try:
+                if lock_conn is None:
+                    lock_conn = await _acquire_lock()
+                    if lock_conn is None:
+                        state.lock_held = False
+                        log.info("Yig'uvchi boshqa jarayonda ishlayapti (advisory lock band) — 60 s kutamiz")
+                        await asyncio.sleep(60)
+                        continue
+                    state.lock_held = plan_pending = True
+                try:
+                    await lock_conn.execute(text("select 1"))
+                    await lock_conn.commit()
+                except Exception:
+                    log.warning("Advisory lock ulanishi uzildi — qayta olinadi")
                     state.lock_held = False
-                    log.info("Yig'uvchi boshqa jarayonda ishlayapti (advisory lock band) — 60 s kutamiz")
-                    await asyncio.sleep(60)
+                    await _close_quietly(lock_conn)
+                    lock_conn = None
                     continue
-                state.lock_held = True
-                planned = await schedule_unplanned()
-                log.info("Yig'uvchi ishga tushdi (advisory lock olindi); %d manba rejalashtirildi", planned)
-            try:
-                await lock_conn.execute(text("select 1"))
-                await lock_conn.commit()
-            except Exception:
-                log.warning("Advisory lock ulanishi uzildi — qayta olinadi")
-                state.lock_held = False
-                try:
-                    await lock_conn.close()
-                except Exception:
-                    pass
-                lock_conn = None
-                continue
-
-            now = datetime.now(UTC)
-            state.last_tick = now
-            for sid in await due_sources(now):
-                t = asyncio.create_task(_guarded_run(sid), name=f"source-{sid}")
-                tasks.add(t)
-                t.add_done_callback(tasks.discard)
-            start_media_tick()
-            try:
-                await translation_tick()
-            except Exception:
-                log.exception("Tarjima navbati xatosi")
-            if time.monotonic() - state._last_housekeeping > HOUSEKEEPING_EVERY:
-                state._last_housekeeping = time.monotonic()
-                try:
-                    await housekeeping()
-                except Exception:
-                    log.exception("Housekeeping xatosi")
+                if plan_pending:
+                    planned = await schedule_unplanned()
+                    plan_pending = False
+                    log.info("Yig'uvchi ishga tushdi (advisory lock olindi); %d manba rejalashtirildi", planned)
+                await _tick(tasks)
+                if failures:
+                    log.info("Yig'uvchi sikli tiklandi (%d ta xatodan keyin)", failures)
+                    failures = 0
+            except Exception as exc:
+                # Baza yoki tarmoq vaqtincha ishlamasa qadam o'tkaziladi, keyingisida qayta uriniladi. 2026-12-11:
+                # internet uzilib DB pool to'ldi, `due_sources` TimeoutError berdi va sikl ~24 soat to'xtab qoldi.
+                failures += 1
+                state.last_error = f"{type(exc).__name__}: {exc}"[:300]
+                if failures == 1:
+                    log.exception("Yig'uvchi siklida xato — keyingi qadamda qayta uriniladi")
+                else:
+                    log.warning("Yig'uvchi siklida xato (ketma-ket %d-marta): %s", failures, state.last_error)
             await asyncio.sleep(random.uniform(*TICK_RANGE))
-    except asyncio.CancelledError:
-        pass
     finally:
         for t in tasks:
             t.cancel()
@@ -587,9 +622,27 @@ async def _loop() -> None:
         state.lock_held = False
 
 
+async def _supervise() -> None:
+    """Yig'uvchi jimgina to'xtab qolmasin: sikldan chiqib ketgan har qanday xato logga yoziladi va sikl
+    `LOOP_RESTART_SECONDS` dan keyin qayta ishga tushadi. Faqat `stop()` (vazifani bekor qilish) to'xtatadi."""
+    while True:
+        try:
+            await _loop()
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is None or task.cancelling():
+                raise  # stop() so'radi
+            log.error("Yig'uvchi sikli kutilmaganda bekor qilindi — %d s dan keyin qayta ishga tushadi",
+                      LOOP_RESTART_SECONDS)
+        except Exception as exc:
+            state.last_error = f"{type(exc).__name__}: {exc}"[:300]
+            log.exception("Yig'uvchi sikli to'xtadi — %d s dan keyin qayta ishga tushadi", LOOP_RESTART_SECONDS)
+        await asyncio.sleep(LOOP_RESTART_SECONDS)
+
+
 def start() -> None:
     if settings.events_poll_enabled and state._task is None:
-        state._task = asyncio.create_task(_loop(), name="events-scheduler")
+        state._task = asyncio.create_task(_supervise(), name="events-scheduler")
 
 
 async def stop() -> None:
