@@ -14,6 +14,7 @@ from typing import Any
 from app.services.connectors.base import (
     AuthMissing, ConfigError, Connector, ConnectorError, FetchContext, FetchResult, RawItem, register,
 )
+from app.services.connectors.http import raise_for_status
 from app.services.connectors.indicators import (
     defang, host_of, is_ip, parse_abusech_ts, safe_url, tld_country,
 )
@@ -22,12 +23,33 @@ URLHAUS_RECENT = "https://urlhaus-api.abuse.ch/v1/urls/recent/"  # oxirgi 3 kun,
 THREATFOX_API = "https://threatfox-api.abuse.ch/api/v1/"  # get_iocs: days 1..7
 THREATFOX_IOC_PAGE = "https://threatfox.abuse.ch/ioc/{id}/"
 _COUNTRY_KEYS = ("country", "country_code", "countrycode", "geo")
+KEY_HELP = "https://auth.abuse.ch/ dan yangi Auth-Key oling"
 
 
 def _require_key(ctx: FetchContext) -> dict[str, str]:
     if not ctx.api_key:
         raise AuthMissing("abuse.ch Auth-Key sozlanmagan")
     return {"Auth-Key": ctx.api_key, "Accept": "application/json"}
+
+
+def _is_auth_status(status: str) -> bool:
+    return "auth" in status or "unauthor" in status or "key" in status
+
+
+async def _send(ctx: FetchContext, method: str, url: str, **kwargs):
+    """So'rov; abuse.ch rad etilgan kalitga `403 {"query_status": "unknown_auth_key"}` qaytaradi — bu blok emas, kalit
+    muammosi (`AuthMissing` → manba "auth_missing"). Boshqa 4xx/5xx — odatdagidek (`raise_for_status`)."""
+    resp = await ctx.http.request(method, url, raise_errors=False, **kwargs)
+    if resp.status_code in (401, 403):
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        status = str(body.get("query_status") or "") if isinstance(body, dict) else ""
+        if _is_auth_status(status):
+            raise AuthMissing(f"abuse.ch kalitni rad etdi ({status}) — {KEY_HELP}", http_status=resp.status_code)
+    raise_for_status(resp)
+    return resp
 
 
 def _json(resp) -> dict[str, Any]:
@@ -47,8 +69,8 @@ def _check_status(data: dict[str, Any], http_status: int) -> bool:
         return True
     if status in ("no_result", "no_results"):
         return False
-    if "auth" in status or "unauthor" in status or "key" in status:
-        raise AuthMissing(f"abuse.ch kalitni rad etdi ({status})", http_status=http_status)
+    if _is_auth_status(status):
+        raise AuthMissing(f"abuse.ch kalitni rad etdi ({status}) — {KEY_HELP}", http_status=http_status)
     raise ConnectorError(f"abuse.ch: query_status={status or '?'}", http_status=http_status)
 
 
@@ -69,7 +91,7 @@ class URLhausConnector(Connector):
         headers = _require_key(ctx)
         limit = ctx.source.config.get("limit")
         url = URLHAUS_RECENT + (f"limit/{int(limit)}/" if limit else "")
-        resp = await ctx.http.get(url, headers=headers)
+        resp = await _send(ctx, "GET", url, headers=headers)
         data = _json(resp)
         if not _check_status(data, resp.status_code):
             return FetchResult([], resp.status_code)
@@ -136,7 +158,7 @@ class ThreatFoxConnector(Connector):
                     days = max(1, min(7, math.ceil(age.total_seconds() / 86400) + 1))
                 except ValueError:
                     pass
-        resp = await ctx.http.post(THREATFOX_API, headers=headers, json={"query": "get_iocs", "days": int(days)})
+        resp = await _send(ctx, "POST", THREATFOX_API, headers=headers, json={"query": "get_iocs", "days": int(days)})
         data = _json(resp)
         if not _check_status(data, resp.status_code):
             return FetchResult([], resp.status_code)

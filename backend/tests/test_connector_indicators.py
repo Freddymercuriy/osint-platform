@@ -85,6 +85,16 @@ async def test_abusech_auth_errors(kind):
         await get_connector(kind).fetch(_ctx(kind, lambda r: httpx.Response(200, json={"query_status": "unauthorized"})))
 
 
+@pytest.mark.parametrize("kind", ["urlhaus", "threatfox"])
+async def test_abusech_rejected_key_is_auth_missing_not_blocked(kind):
+    # abuse.ch noto'g'ri / bekor qilingan kalitga shunday javob beradi (2026-12-12 jonli tekshirilgan): bu blok emas —
+    # admin yangi kalit olishi kerak, manba "auth_missing" bo'lishi kerak ("blocked" emas)
+    h = lambda r: httpx.Response(403, json={"query_status": "unknown_auth_key"})  # noqa: E731
+    with pytest.raises(AuthMissing, match="unknown_auth_key") as exc:
+        await get_connector(kind).fetch(_ctx(kind, h))
+    assert exc.value.http_status == 403 and exc.value.status == "auth_missing"
+
+
 # ---------------------------------------------------------------- ThreatFox
 async def test_threatfox_filter_and_shape():
     seen: list = []
