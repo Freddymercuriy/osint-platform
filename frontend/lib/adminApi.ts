@@ -2,7 +2,7 @@
  * Admin API mijozi (backend `/api/admin/*`, `/api/telegram/*`, hodisa kategoriyasini qo'lda o'zgartirish, fasetlar).
  * Barcha so'rovlar `apiFetch` orqali (Accept-Language) va `handle` (kodli xato → ApiError).
  */
-import { apiFetch, getToken, handle, invalidateMe, type EventItem } from "@/lib/api";
+import { apiFetch, eventFiltersToParams, getToken, handle, invalidateMe, type EventFilters, type EventItem } from "@/lib/api";
 
 import { API_URL } from "@/lib/config";
 
@@ -287,5 +287,13 @@ export type EventFacets = {
   channels: FacetItem[];
   severities: FacetItem[];
   scopes: FacetItem[];
+  categories?: FacetItem[];
 };
-export const getEventFacets = () => request<EventFacets>("GET", "/api/events/facets");
+/**
+ * Filtr variantlari va sonlari — `/api/events` bilan bir xil filtrlar bilan (har o'lchov o'z filtrisiz sanaladi):
+ * raqam joriy ko'lam/davr/boshqa filtrlarda shu variant tanlansa nechta hodisa chiqishini ko'rsatadi.
+ */
+export const getEventFacets = (filters: EventFilters = {}) => {
+  const p = eventFiltersToParams(filters).toString();
+  return request<EventFacets>("GET", `/api/events/facets${p ? `?${p}` : ""}`);
+};

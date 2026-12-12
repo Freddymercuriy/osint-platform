@@ -106,14 +106,18 @@ export default function UsersCard() {
                     <td className="px-3 py-2 uppercase text-fg-muted">{u.locale ?? "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-fg-muted">{f.date(u.created_at)}</td>
                     <td className="px-3 py-2">
+                      {/* O'zini adminlikdan tushirish / o'chirish — panelga kirish yo'qoladi; buni boshqa admin qiladi */}
                       <div className="flex flex-wrap gap-1.5">
-                        <Button variant="secondary" size="sm" onClick={() => ask(u, { role: otherRole })}>
+                        <Button variant="secondary" size="sm" disabled={isMe} aria-describedby={isMe ? `self-hint-${u.id}` : undefined}
+                          onClick={() => ask(u, { role: otherRole })}>
                           {t("users.makeRole", { role: t(`users.role.${otherRole}`) })}
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => ask(u, { is_active: !u.is_active })}>
+                        <Button variant="secondary" size="sm" disabled={isMe} aria-describedby={isMe ? `self-hint-${u.id}` : undefined}
+                          onClick={() => ask(u, { is_active: !u.is_active })}>
                           {u.is_active ? t("users.deactivate") : t("users.activate")}
                         </Button>
                       </div>
+                      {isMe && <p id={`self-hint-${u.id}`} className="mt-1 text-xs text-fg-muted">{t("users.selfHint")}</p>}
                     </td>
                   </tr>
                 );

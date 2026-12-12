@@ -126,14 +126,25 @@ export function StatusStrip({
             {tg && (
               <Badge tone={tg.authorized ? "sky" : "amber"} icon={Send} title={tg.authorized ? undefined : tg.message}>
                 {tg.authorized ? (
+                  // Bo'laklar o'z ichida bo'linmaydi ("Global:" va "43" alohida qatorga tushib qolardi)
                   <span>
-                    Telegram: <span className="font-mono">{tg.account}</span> ·{" "}
-                    {tg.sources
-                      ? t("tg.chats", { count: tg.sources })
-                      : tg.chats_filter.length ? t("tg.chats", { count: tg.chats_filter.length }) : t("tg.allChats")}
-                    {tg.global_sources
-                      ? ` · ${t("tg.global", { count: tg.global_sources })}`
-                      : tg.uz_filter ? ` · ${t("tg.regionFilter")}` : ""}
+                    <span className="whitespace-nowrap">
+                      Telegram: <span className="font-mono">{tg.account}</span>
+                    </span>
+                    {" · "}
+                    <span className="whitespace-nowrap">
+                      {tg.sources
+                        ? t("tg.chats", { count: tg.sources })
+                        : tg.chats_filter.length ? t("tg.chats", { count: tg.chats_filter.length }) : t("tg.allChats")}
+                    </span>
+                    {tg.global_sources || tg.uz_filter ? (
+                      <>
+                        {" · "}
+                        <span className="whitespace-nowrap">
+                          {tg.global_sources ? t("tg.global", { count: tg.global_sources }) : t("tg.regionFilter")}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                 ) : (
                   t("tg.notConnected")

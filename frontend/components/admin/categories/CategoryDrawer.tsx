@@ -71,6 +71,7 @@ export default function CategoryDrawer({
   onSaved: () => void;
 }) {
   const t = useTranslations("adminCategories");
+  const ti = useTranslations("adminCategories.icons");
   const ts = useTranslations("severity");
   const editing = category !== null;
   const locked = category?.slug === "other";
@@ -225,13 +226,15 @@ export default function CategoryDrawer({
             <div className="grid grid-cols-4 gap-2 min-[420px]:grid-cols-6">
               {Object.entries(CATEGORY_ICONS).map(([name, Icon]) => {
                 const on = icon === name;
+                // Lucide komponent nomi emas — tarjima qilingan nom (bo'lmasa nomning o'zi)
+                const iconLabel = ti.has(name) ? ti(name) : name;
                 return (
-                  <label key={name} title={name}
+                  <label key={name} title={iconLabel}
                     className={cn("relative flex h-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border",
                       "focus-within:ring-2 focus-within:ring-ring", on ? "border-primary bg-primary-soft text-primary" : "border-border text-fg-muted hover:bg-surface-2")}>
                     <input type="radio" name="cat-icon" value={name} checked={on} onChange={() => setIcon(name)} className="sr-only" />
                     <Icon className="h-5 w-5" aria-hidden />
-                    <span className="max-w-full truncate px-0.5 text-[10px] leading-none">{name}</span>
+                    <span className="max-w-full truncate px-0.5 text-[10px] leading-none">{iconLabel}</span>
                     {on && <Check className="absolute right-1 top-1 h-3 w-3" aria-hidden />}
                   </label>
                 );

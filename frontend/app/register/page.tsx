@@ -7,7 +7,7 @@ import { Eye, EyeOff, Lock, Mail, UserPlus, LockKeyhole } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button, ButtonLink, Card, EmptyState, ErrorBanner, Input, Label, Skeleton } from "@/components/ui";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { getAuthConfig, login, register } from "@/lib/api";
+import { getAuthConfig, getToken, login, register } from "@/lib/api";
 
 export default function RegisterPage() {
   const t = useTranslations("auth");
@@ -22,6 +22,10 @@ export default function RegisterPage() {
   const [configError, setConfigError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (getToken()) {
+      router.replace("/dashboard"); // sessiya bor — ro'yxatdan o'tish formasi kerak emas
+      return;
+    }
     getAuthConfig()
       .then((cfg) => setOpen(cfg.registration_open))
       .catch((err) => {

@@ -23,6 +23,26 @@ function useNow(active: boolean): number {
 }
 
 /**
+ * Muvaffaqiyatli yig'ishdan keyingi "degraded" sababi (xato yo'q, shuning uchun `WaitInfo` jim edi).
+ * Chegaralar `scheduler._health_after_success` dagidek: STALE_DAYS (yoki `config.stale_after_days`), SLOW_MS.
+ */
+const STALE_DAYS = 14;
+const SLOW_MS = 15_000;
+export function DegradedReason({ s, className }: { s: Source; className?: string }) {
+  const t = useTranslations("adminSources");
+  const f = useFormat();
+  if (!s.enabled || s.status !== "degraded" || FAILED(s.last_outcome)) return null;
+  const staleDays = Number(s.config?.stale_after_days) || STALE_DAYS;
+  const stale = !!s.newest_item_at && Date.now() - Date.parse(s.newest_item_at) > staleDays * 86_400_000;
+  const text = stale
+    ? t("degraded.stale", { ago: f.ago(s.newest_item_at!) })
+    : s.last_latency_ms != null && s.last_latency_ms > SLOW_MS
+      ? t("degraded.slow", { s: Math.round(s.last_latency_ms / 1000) })
+      : t("degraded.flaky");
+  return <div className={cn("mt-1 text-xs text-warning", className)}>{text}</div>;
+}
+
+/**
  * Manba bloklangan / so'rovlari cheklangan / xato bersa — nega (natija + HTTP kodi), sayt qancha kutishni so'ragani
  * (Retry-After) va qayta urinishgacha qolgan vaqt (jonli). Vaqt o'tib ketsa `onDue` bilan satr qayta o'qiladi.
  */

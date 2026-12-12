@@ -44,17 +44,21 @@ export function EventFilterBar({
   facets: EventFacets | null;
 }) {
   const t = useTranslations("events");
+  const tc = useTranslations("common");
   const tf = useTranslations("events.filters");
   const ts = useTranslations("scope");
   const tsev = useTranslations("severity");
   const tband = useTranslations("events.priority.band");
   const tch = useTranslations("channel");
   const tco = useTranslations("country");
+  const tlang = useTranslations("adminSources.langs");
   const locale = useLocale();
   const f = useFormat();
   const { list: categories } = useCategories();
   const [open, setOpen] = useState(false);
 
+  // Tarjimadagi nom ustun (Chromium'ning `uz` ICU ma'lumotida en/ru/kk nomlari yo'q — kod chiqib qolardi),
+  // bo'lmasa Intl.DisplayNames, u ham bo'lmasa — kodning o'zi
   const langName = useMemo(() => {
     let dn: Intl.DisplayNames | null = null;
     try {
@@ -63,19 +67,26 @@ export function EventFilterBar({
       dn = null;
     }
     return (code: string) => {
+      if (tlang.has(code)) return tlang(code);
       try {
         return dn?.of(code) ?? code;
       } catch {
         return code;
       }
     };
-  }, [locale]);
+  }, [locale, tlang]);
 
   const count = (list: { value: string; count: number }[] | undefined, v: string) =>
     list?.find((x) => x.value === v)?.count ?? 0;
 
   const opts = useMemo(() => {
-    const catOpts: Option[] = categories.map((c) => ({ value: c.slug, label: c.name, count: c.event_count }));
+    // Sonlar — joriy filtrlar bilan (fasetlar); yuklanmaguncha son ko'rsatilmaydi (eski umumiy son chalg'itardi).
+    // `categories` yo'q (eski backend) — son ko'rsatilmaydi, hammasi 0 bo'lib chiqmasin
+    const catOpts: Option[] = categories.map((c) => ({
+      value: c.slug,
+      label: c.name,
+      count: facets?.categories ? count(facets.categories, c.slug) : undefined,
+    }));
     const sevOpts: Option[] = SEVERITIES.map((v) => ({
       value: v,
       label: tsev(v),
@@ -102,9 +113,19 @@ export function EventFilterBar({
       label: langName(s.value),
       count: s.count,
     }));
+    // Tanlangan til joriy filtrlarda uchramasa ham ro'yxatda qolsin — belgisini olib tashlash mumkin bo'lsin
+    for (const v of filters.source_lang ?? []) {
+      if (facets && !langOpts.some((o) => o.value === v)) langOpts.push({ value: v, label: langName(v), count: 0 });
+    }
     return { catOpts, sevOpts, bandOpts, coOpts, chOpts, srcOpts, langOpts };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories, facets, tsev, tband, tco, tch, langName]);
+  }, [categories, facets, tsev, tband, tco, tch, langName, filters.source_lang]);
+
+  // Dashboard'dan manba nomi bilan kelishi mumkin (`?source=UZCERT`) — ro'yxatda ID bilan belgilanadi
+  const sourceIds = (values: string[]) => [
+    ...new Set(values.map((v) => (/^\d+$/.test(v) ? v : (opts.srcOpts.find((o) => o.label === v)?.value ?? v)))),
+  ];
+  const valueOf = (key: ChipKey) => (key === "source" ? sourceIds(filters.source ?? []) : (filters[key] ?? []));
 
   const groups: { key: ChipKey; label: string; options: Option[]; searchable?: boolean }[] = [
     { key: "category", label: tf("category"), options: opts.catOpts },
@@ -118,14 +139,22 @@ export function EventFilterBar({
 
   const labelOf = (g: (typeof groups)[number], v: string) => g.options.find((o) => o.value === v)?.label ?? v;
 
+  // "Dan" "Gacha" dan keyin — natija jimgina 0 bo'lardi; yozish jarayonida almashtirib yubormaslik uchun faqat ogohlantiramiz
+  const badRange = !!(filters.date_from && filters.date_to && filters.date_from > filters.date_to);
+
   type Chip = { id: string; text: string; remove: () => void };
   const chips: Chip[] = [];
   for (const g of groups) {
-    for (const v of filters[g.key] ?? []) {
+    const all = filters[g.key] ?? [];
+    for (const v of valueOf(g.key)) {
       chips.push({
         id: `${g.key}:${v}`,
         text: `${g.label}: ${labelOf(g, v)}`,
-        remove: () => onChange({ [g.key]: (filters[g.key] ?? []).filter((x) => x !== v) }),
+        // manba nomi (dashboard'dan) va ID si — bitta variant: ikkalasini ham olib tashlaymiz
+        remove: () =>
+          onChange({
+            [g.key]: all.filter((x) => x !== v && !(g.key === "source" && labelOf(g, x) === labelOf(g, v))),
+          }),
       });
     }
   }
@@ -229,7 +258,7 @@ export function EventFilterBar({
               label={g.label}
               options={g.options}
               searchable={g.searchable}
-              value={filters[g.key] ?? []}
+              value={valueOf(g.key)}
               onChange={(next) => onChange({ [g.key]: next.length ? next : undefined })}
             />
           ))}
@@ -265,6 +294,8 @@ export function EventFilterBar({
               type="date"
               value={filters.date_from ?? ""}
               max={filters.date_to || undefined}
+              aria-invalid={badRange || undefined}
+              aria-describedby={badRange ? "event-date-error" : undefined}
               onChange={(ev) => onChange({ date_from: ev.target.value || undefined, range: undefined })}
               className="focus-ring h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-sm text-fg"
             />
@@ -275,10 +306,17 @@ export function EventFilterBar({
               type="date"
               value={filters.date_to ?? ""}
               min={filters.date_from || undefined}
+              aria-invalid={badRange || undefined}
+              aria-describedby={badRange ? "event-date-error" : undefined}
               onChange={(ev) => onChange({ date_to: ev.target.value || undefined, range: undefined })}
               className="focus-ring h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-sm text-fg"
             />
           </label>
+          {badRange && (
+            <p id="event-date-error" role="alert" className="text-sm text-danger sm:basis-full">
+              {tc("dateRangeInvalid")}
+            </p>
+          )}
         </fieldset>
       </div>
 

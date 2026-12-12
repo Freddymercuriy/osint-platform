@@ -63,13 +63,22 @@ export default function EChart({
   }, []);
 
   // Ma'lumot yoki tema o'zgarsa — qayta chizish (tokenlar <html class> qo'yilgandan keyin o'qiladi)
+  // ECharts aria o'chiq: u inglizcha avto-tavsifni ("This is a chart… NaN") konteynerning aria-label'iga yozib,
+  // tarjima qilingan sarlavhani bosib ketardi. Nom — tashqi o'ramda, grafik SVG'si ekran o'quvchidan yashirin.
   useEffect(() => {
     if (!ready || !chart.current) return;
     const id = requestAnimationFrame(() => {
-      chart.current?.setOption({ animationDuration: 250, ...build(readChartTokens()) }, { notMerge: true });
+      chart.current?.setOption(
+        { animationDuration: 250, ...build(readChartTokens()), aria: { enabled: false } },
+        { notMerge: true },
+      );
     });
     return () => cancelAnimationFrame(id);
   }, [ready, build, resolvedTheme]);
 
-  return <div ref={ref} role="img" aria-label={ariaLabel} style={{ height, width: "100%" }} />;
+  return (
+    <div role="img" aria-label={ariaLabel} style={{ height, width: "100%" }}>
+      <div ref={ref} aria-hidden style={{ height: "100%", width: "100%" }} />
+    </div>
+  );
 }

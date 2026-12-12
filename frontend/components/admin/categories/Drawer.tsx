@@ -2,11 +2,15 @@
 
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-/** O'ng tomondagi panel: Esc yopadi, fokus ichkariga kiradi va yopilganda qaytadi, Tab panel ichida aylanadi. */
+/**
+ * O'ng tomondagi panel: Esc yopadi, fokus ichkariga kiradi va yopilganda qaytadi, Tab panel ichida aylanadi.
+ * `body` ga portal qilinadi — sahifa o'ramidagi animatsiya/transform panelni viewport'dan "uzib" qo'ymasin.
+ */
 export default function Drawer({
   title,
   closeLabel,
@@ -28,7 +32,9 @@ export default function Drawer({
     const prev = document.activeElement as HTMLElement | null;
     const el = ref.current;
     const first = el?.querySelector<HTMLElement>("[data-autofocus]") ?? el?.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus();
+    first?.focus({ preventScroll: true });
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden"; // orqadagi sahifa panel ochiqligida aylanmasin
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -51,11 +57,12 @@ export default function Drawer({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      prev?.focus?.();
+      document.body.style.overflow = prevOverflow;
+      prev?.focus?.({ preventScroll: true });
     };
   }, []);
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-fg/40" onClick={onClose} aria-hidden />
       <div
@@ -74,6 +81,7 @@ export default function Drawer({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

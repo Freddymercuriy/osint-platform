@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Card, IconBox } from "@/components/ui";
 import type { LucideIcon } from "lucide-react";
@@ -44,7 +45,10 @@ export function Fact({ label, children }: { label: string; children: React.React
   );
 }
 
-/** Kichik tasdiqlash oynasi: fokus ichiga kiradi, Esc yopadi, yopilganda fokus qaytadi. */
+/**
+ * Kichik tasdiqlash oynasi: fokus ichiga kiradi, Esc yopadi, yopilganda fokus qaytadi.
+ * `body` ga portal qilinadi — sahifa o'ramidagi animatsiya/transform oynani viewport'dan "uzib" qo'ymasin.
+ */
 export function ConfirmDialog({
   title,
   body,
@@ -68,8 +72,13 @@ export function ConfirmDialog({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("button")?.focus();
-    return () => prev?.focus?.();
+    ref.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      prev?.focus?.({ preventScroll: true });
+    };
   }, []);
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") onCancel();
@@ -82,7 +91,7 @@ export function ConfirmDialog({
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   };
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-bg/80 p-4" onKeyDown={onKey}>
       <div
         ref={ref}
@@ -122,6 +131,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

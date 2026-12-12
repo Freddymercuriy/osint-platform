@@ -197,9 +197,11 @@ export function KpiRow({ filters, tick, onHide }: WidgetProps) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {tiles.map((x) => (
           <div key={x.label} className="min-w-0 rounded-lg border border-border bg-surface-2/50 p-3" title={x.help}>
-            <div className="truncate text-xs text-fg-muted">{x.label}</div>
+            {/* 2 qatorgacha: "В нескольких источниках", "Ransomware qurbonlari" (390px) kesilib qolmasin */}
+            <div className="line-clamp-2 break-words text-xs leading-snug text-fg-muted">{x.label}</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums text-fg">{f.number(x.value)}</div>
-            <div className="mt-0.5 min-h-4">{x.delta}</div>
+            {/* text-xs/leading-snug konteynerda: aks holda o'ralgan "oldingi davrda ma'lumot yo'q" 24px oraliq bilan chiqardi */}
+            <div className="mt-0.5 min-h-4 text-xs leading-snug">{x.delta}</div>
           </div>
         ))}
       </div>
@@ -220,7 +222,6 @@ export function TimelineWidget({ filters, tick, onFilter, onHide }: WidgetProps)
 
   const build = useCallback(
     (tk: ChartTokens) => ({
-      aria: { enabled: true },
       grid: { left: 8, right: 12, top: 36, bottom: 44, containLabel: true },
       legend: legend(tk),
       tooltip: tooltip(tk),
@@ -278,7 +279,6 @@ export function SeverityWidget({ filters, tick, onFilter, onHide }: WidgetProps)
   const names = useMemo(() => Object.fromEntries(series.map((s) => [label("severity", s.key), s.key])), [series, label]);
   const build = useCallback(
     (tk: ChartTokens) => ({
-      aria: { enabled: true },
       grid: { left: 8, right: 12, top: 36, bottom: 8, containLabel: true },
       legend: legend(tk),
       tooltip: tooltip(tk),
@@ -410,7 +410,6 @@ export function HeatmapWidget({ filters, tick, onHide }: WidgetProps) {
   const hours = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
   const build = useCallback(
     (tk: ChartTokens) => ({
-      aria: { enabled: true },
       grid: { left: 8, right: 8, top: 8, bottom: 40, containLabel: true },
       tooltip: {
         ...tooltip(tk, "item"),

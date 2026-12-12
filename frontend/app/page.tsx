@@ -70,7 +70,7 @@ export default function LandingPage() {
             <h2 id="features-title" className="text-xl font-semibold tracking-tight">
               {t("featuresTitle")}
             </h2>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <div className="mt-6 grid gap-4 md:grid-cols-3">
               {FEATURES.map((f) => (
                 <Card key={f.key} className="p-5">
                   <IconBox icon={f.icon} tone={f.tone} />

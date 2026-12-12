@@ -6,8 +6,13 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import SourceStatusBadge from "@/components/admin/SourceStatusBadge";
 import { Badge, Button, ErrorBanner, Skeleton, useFormat } from "@/components/ui";
-import { getCollectorAdmin, type CollectorAdmin } from "@/lib/adminApi";
+import { getCollectorAdmin, SOURCE_STATUSES, type CollectorAdmin, type SourceStatus } from "@/lib/adminApi";
 import { Fact, SectionCard } from "./shared";
+
+const rank = (s: string) => {
+  const i = SOURCE_STATUSES.indexOf(s as SourceStatus);
+  return i < 0 ? SOURCE_STATUSES.length : i;
+};
 
 const REFRESH_MS = 30_000;
 
@@ -39,7 +44,12 @@ export default function CollectorCard() {
     return () => { clearInterval(id); document.removeEventListener("visibilitychange", tick); };
   }, [load]);
 
-  const statuses = data ? Object.entries(data.by_status).filter(([, n]) => n > 0) : [];
+  // Boshqa sahifalardagi tartibda (ok → … → never_run), API lug'ati tartibida emas; noma'lum holat — oxirida
+  const statuses = data
+    ? Object.entries(data.by_status)
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => rank(a) - rank(b))
+    : [];
 
   return (
     <SectionCard

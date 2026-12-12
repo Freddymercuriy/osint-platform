@@ -41,7 +41,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div>
       <PageHeader title={t("title")} description={t("description")} />
-      <nav aria-label={t("title")} className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
+      {/* overflow-y-hidden: overflow-x-auto y o'qini ham "auto" qiladi, tablarning -mb-px i esa 1px ortiqcha balandlik
+          beradi — o'ngda keraksiz vertikal scrollbar chiqardi */}
+      <nav aria-label={t("title")} className="mb-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
         {TABS.map(({ href, key, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (

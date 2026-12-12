@@ -11,7 +11,7 @@ import Overlay from "@/components/admin/sources/Overlay";
 import { RunResultView, TestResultView } from "@/components/admin/sources/Results";
 import RunsPanel from "@/components/admin/sources/RunsPanel";
 import SourceForm from "@/components/admin/sources/SourceForm";
-import WaitInfo from "@/components/admin/sources/WaitInfo";
+import WaitInfo, { DegradedReason } from "@/components/admin/sources/WaitInfo";
 import { humanInterval, msText } from "@/components/admin/sources/lib";
 import { Button, CategoryBadge, Card, EmptyState, ErrorBanner, Input, Select, Skeleton, Label, useFormat } from "@/components/ui";
 import {
@@ -43,6 +43,9 @@ function validateImport(data: unknown): { ok: true; sources: SourceInput[] } | {
   return { ok: true, sources: list as SourceInput[] };
 }
 
+// Amallar ustuni jadval gorizontal aylantirilganda ham ko'rinib tursin (jadval ~1400px, konteyner tor)
+const STICKY = "sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgb(0_0_0/0.18)]";
+
 function SourcesView() {
   const t = useTranslations("adminSources");
   const tc = useTranslations("common");
@@ -53,7 +56,13 @@ function SourcesView() {
   const params = useSearchParams();
 
   const [sources, setSources] = useState<Source[] | null>(null);
-  const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+  const [rawConnectors, setConnectors] = useState<ConnectorInfo[]>([]);
+  // Backend nomi o'zbekcha — interfeys tilida ko'rsatamiz (tarjima bo'lmasa server nomi)
+  const tk = useTranslations("adminSources.kinds");
+  const connectors = useMemo(
+    () => rawConnectors.map((c) => (tk.has(c.kind) ? { ...c, title: tk(c.kind) } : c)),
+    [rawConnectors, tk],
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [form, setForm] = useState<{ source: Source | null } | null>(null);
@@ -375,7 +384,7 @@ function SourcesView() {
                   <thead className="border-b border-border bg-surface-2 text-xs text-fg-muted">
                     <tr>
                       {["name", "category", "lang", "interval", "status", "lastSuccess", "latency", "items24h", "uptime", "nextRun", "actions"].map((c) => (
-                        <th key={c} scope="col" className={cn("px-3 py-2 font-medium", c === "actions" && "text-right")}>
+                        <th key={c} scope="col" className={cn("px-3 py-2 font-medium", c === "actions" && cn("text-right", STICKY, "bg-surface-2"))}>
                           {t(`cols.${c}`)}
                         </th>
                       ))}
@@ -409,6 +418,7 @@ function SourcesView() {
                           <td className="min-w-[11rem] px-3 py-2.5">
                             <SourceStatusBadge status={s.status} />
                             <WaitInfo s={s} onDue={() => refreshRow(s.id)} />
+                            <DegradedReason s={s} />
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 text-fg-muted" title={s.last_success_at ? f.dateTime(s.last_success_at) : undefined}>
                             {s.last_success_at ? f.ago(s.last_success_at) : t("never")}
@@ -421,7 +431,7 @@ function SourcesView() {
                           <td className="whitespace-nowrap px-3 py-2.5 text-fg-muted" title={s.next_run_at ? f.dateTime(s.next_run_at) : undefined}>
                             {s.enabled && s.next_run_at ? f.ago(s.next_run_at) : "—"}
                           </td>
-                          <td className="px-3 py-2">
+                          <td className={cn("px-3 py-2", STICKY, s.enabled ? "bg-surface" : "bg-surface-2")}>
                             <div className="flex items-center justify-end gap-0.5">
                               <button type="button" className={iconBtn} aria-label={label("test")} title={t("actions.test")} onClick={() => doTest(s)}>
                                 <FlaskConical className="h-4 w-4" aria-hidden />

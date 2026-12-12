@@ -62,7 +62,12 @@ export function useDashboardFilters() {
     [filters, set],
   );
 
-  const reset = useCallback(() => write({ range: filters.range, scope: "regional" }), [filters.range, write]);
+  // Davr (shu jumladan "o'zim tanlayman" sanalari) chip emas — tozalashda saqlanadi; aks holda `?range=custom`
+  // sanasiz qolib, jimgina "oxirgi 30 kun" ga aylanardi
+  const reset = useCallback(
+    () => write({ range: filters.range, date_from: filters.date_from, date_to: filters.date_to, scope: "regional" }),
+    [filters.range, filters.date_from, filters.date_to, write],
+  );
 
   const activeCount = DIMS.reduce((n, d) => n + (filters[d]?.length ?? 0), 0) + (filters.scope !== "regional" ? 1 : 0);
 

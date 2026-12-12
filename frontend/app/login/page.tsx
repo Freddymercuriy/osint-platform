@@ -7,7 +7,7 @@ import { ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button, Card, ErrorBanner, Input, Label } from "@/components/ui";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { getAuthConfig, login } from "@/lib/api";
+import { getAuthConfig, getToken, login } from "@/lib/api";
 
 export default function LoginPage() {
   const t = useTranslations("auth");
@@ -22,11 +22,16 @@ export default function LoginPage() {
   const [registrationOpen, setRegistrationOpen] = useState(false);
 
   useEffect(() => {
+    // Sessiya bor — formani ko'rsatmay panelga (token yaroqsiz bo'lsa dashboard uni o'chirib, shu yerga qaytaradi)
+    if (getToken()) {
+      router.replace("/dashboard");
+      return;
+    }
     if (new URLSearchParams(window.location.search).get("expired")) setExpired(true);
     getAuthConfig()
       .then((cfg) => setRegistrationOpen(cfg.registration_open))
       .catch(() => setRegistrationOpen(false));
-  }, []);
+  }, [router]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();

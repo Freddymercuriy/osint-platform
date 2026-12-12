@@ -183,6 +183,19 @@ function EventsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey, locale, tc]);
 
+  /** Filtr variantlari sonlari — joriy filtrlar bilan (eski javob yangisini bosib ketmasin). */
+  const facetsReq = useRef(0);
+  const loadFacets = useCallback(async () => {
+    const id = ++facetsReq.current;
+    try {
+      const f = await getEventFacets(effective);
+      if (id === facetsReq.current) setFacets(f);
+    } catch {
+      if (id === facetsReq.current) setFacets(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey]);
+
   async function loadMore() {
     const id = reqId.current;
     setLoadingMore(true);
@@ -204,7 +217,7 @@ function EventsView() {
     try {
       const r = await refreshEvents();
       setLastNew(r.new);
-      await Promise.all([load(), loadStatus(), getEventFacets().then(setFacets, () => {})]);
+      await Promise.all([load(), loadStatus(), loadFacets()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : tc("error"));
     } finally {
@@ -219,8 +232,8 @@ function EventsView() {
   }, [loadStatus]);
 
   useEffect(() => {
-    getEventFacets().then(setFacets, () => setFacets(null));
-  }, []);
+    loadFacets();
+  }, [loadFacets]);
 
   useEffect(() => {
     load();

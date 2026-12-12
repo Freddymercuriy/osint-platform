@@ -44,7 +44,9 @@ const config: Config = {
         "fade-in": { from: { opacity: "0", transform: "translateY(4px)" }, to: { opacity: "1", transform: "none" } },
       },
       animation: {
-        "fade-in": "fade-in .25s ease-out both",
+        // `backwards` (`both` emas): animatsiya tugagach transform qolmaydi — qolsa, sahifa o'rami `position: fixed`
+        // bolalar (drawer, tasdiqlash oynasi) uchun containing block bo'lib, ular viewport o'rniga sahifaga yopishadi
+        "fade-in": "fade-in .25s ease-out backwards",
       },
     },
   },

@@ -214,11 +214,10 @@ export function EventCard({
   const hasOriginal = !!e.translated || (!!origTitle && origTitle !== e.title);
   const title = (showOrig && hasOriginal ? origTitle || e.title : e.title) || t("untitled");
   const summary = showOrig && hasOriginal ? e.original_summary || e.summary : e.summary;
-  const pending =
-    (e.translation_status === "pending" || e.translation_status === "skipped") &&
-    !!e.source_lang &&
-    e.display_lang === e.source_lang &&
-    e.source_lang !== locale;
+  // Asl tildagi matn ko'rsatilmoqda — sababini aytamiz: tarjima hali yo'q yoki muvaffaqiyatsiz
+  const showingOriginal = !!e.source_lang && e.display_lang === e.source_lang && e.source_lang !== locale;
+  const pending = (e.translation_status === "pending" || e.translation_status === "skipped") && showingOriginal;
+  const failedTr = e.translation_status === "failed" && showingOriginal;
 
   const when = eventTime(e);
   const keywords = (e.matched_keywords ?? []).slice(0, 6);
@@ -323,10 +322,10 @@ export function EventCard({
             ))}
           </div>
 
-          {pending && (
+          {(pending || failedTr) && (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-muted">
               <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {tc("notTranslated")}
+              {tc(failedTr ? "translationFailed" : "notTranslated")}
             </p>
           )}
 
