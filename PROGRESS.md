@@ -11,6 +11,33 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 
 ## ▶️ DAVOM ETISH UCHUN
 
+### Onion havolani oson qo'shish (2026-12-28)
+- Egasi yangi .onion havola berdi va *"onion linklarni ham qo'shishni osonroq qilib qo'y"* dedi. Berilgan manzil
+  (`darkfox…onion`) tekshirildi — jonli bazadagi "DarkForums (Tor)" manbasining **aynan o'sha manzili** (`0024`), shuning
+  uchun qayta qo'shilmadi. Ilgari yangi onion forum qo'shish uchun admin qo'lda `config.feeds` JSON yozishi kerak edi.
+- Yangi: admin → Manbalar → **"Onion havola"**. Havola qo'yiladi, platforma forumni taniydi va kerakli bo'limlarni
+  o'zi belgilaydi; admin "Qo'shish" ni bosadi. JSON yozilmaydi.
+- Backend (`services/connectors/onion_discover.py`, `api/admin_onion.py`, 3 endpoint `POST /api/admin/onion/*`):
+  - **discover**: Tor orqali (umumiy mijoz, xost navbati va pauza saqlanadi) lentani qidiradi — qo'yilgan havola →
+    MyBB `misc.php?action=syndication` → XenForo → phpBB → `feed/`; ko'pi bilan 4 so'rov, redirect'ga ergashmaydi.
+    MyBB bo'lim ro'yxati o'qiladi, kiber bo'limlar oldindan belgilanadi, Doxes (shaxsiy ma'lumot) taqiqlanadi
+    (`allowed: false`). Login / CAPTCHA / 403 / 429 — darhol to'xtaydi, chetlab o'tilmaydi.
+  - Manzil allaqachon ulangan bo'lsa (`same_address`) — tarmoqqa chiqmasdan aytadi. Xuddi shu nomli forum boshqa
+    manzilda ulangan bo'lsa (`same_site`) — manzil o'zgargani taxmin qilinib, bitta tugma bilan **ko'chirish**
+    taklif qilinadi (lentalar yangi xostga o'tadi, ko'rilgan mavzular `state.seen` saqlanadi — eskilari qayta
+    yig'ilmaydi).
+  - Yaratilgan manba DarkForums seed'i (`0024/0025`) bilan bir xil: `global`, `underground`, 6 soatlik interval,
+    kunlik 80 so'rov, kategoriya bo'yicha lentalar (leak har yig'ishda, credentials/sotuv 2 soat, hacking 12 soat).
+- Frontend (`components/admin/sources/OnionDialog.tsx`): tekshirish, uch holat (yangi forum / `same_address` /
+  `same_site`), bo'lim tanlash (tavsiyalar yuqorida, qolgani yig'ilgan), xato. `onion_feed` endi JSON o'rniga shu
+  dialog bilan qo'shiladi (`config_fields = ("site",)`; `feeds` — JSON'da).
+- Tekshiruv: backend `pytest` — `test_onion_discover.py` (73) + butun to'plam **787 passed, 0 failed**; frontend
+  `tsc` + i18n (933 × 4) toza. **Ajratilgan muhitda (vaqtinchalik baza, alohida 8011/3011, jonli bazaga tegilmadi)
+  haqiqiy DarkForums'da Tor orqali jonli sinaldi:** discover 83 bo'lim (aynan 12 tasi to'g'ri tanlandi, Doxes
+  taqiqlandi), yaratilgan manba 74 mavzu yig'di, `same_address` / `same_site` / ko'chirish / xato havola — brauzerda
+  (desktop va 380 px) konsol xatosisiz, yon skrollsiz.
+- **Jonli bazada hali yo'q:** yangi kod backend qayta ishga tushganda kuchga kiradi (`docker compose restart backend`).
+
 ### "Blocked" manbalar: sts.kz va KZ-CERT ishga tushirildi (2026-12-28)
 - Egasi: *"blocked qilingan saytlarni ham to'g'irla"*. Bazada ikkita `blocked` manba bor edi — ikkalasi 2026-11-14 dan o'chiq:
   - **sts.kz** — endi platformaning oddiy so'roviga ochiq (captcha chiqmadi). Eski selektorlar sanani topmasdi — to'g'rilandi:

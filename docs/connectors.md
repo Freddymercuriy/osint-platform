@@ -19,6 +19,10 @@ bo'yicha chaqiradi, natijani `services/events/pipeline.py` bazaga yozadi.
   tezlikda (`every_minutes`), kichik sahifa (`limit` ≤ 30), kunlik qat'iy limit (`max_requests_per_day`, 80),
   so'rovlar ketma-ket va orasida 10–30 s, "Sinash" — faqat 1 lenta, 403 / 429 / challenge / login — darhol to'xtash.
   Yo'q: brauzer niqobi, Tor zanjirini ataylab almashtirish, CAPTCHA yechish, akkaunt / login.
+- Yangi .onion forumni qo'shish: admin → Manbalar → **"Onion havola"** (JSON yozmasdan). Havoladan forum
+  Tor orqali tanilib (`services/connectors/onion_discover.py`, `POST /api/admin/onion/discover`), MyBB
+  bo'limlari taklif qilinadi; `config.feeds` avtomatik quriladi. Forum manzili o'zgarsa — `same_site` →
+  manzilni ko'chirish (`seen` xotirasi saqlanadi). Doxes / shaxsiy ma'lumot bo'limlari qo'shilmaydi.
 - Kalit faqat muhitda (`backend/.env`), bazada — o'zgaruvchi NOMI (`sources.api_key_env`). Kalit logga, xatoga,
   `extra` ga yozilmaydi.
 - Ishlatishdan oldin API'ning **joriy hujjatini** oching: endpoint, autentifikatsiya, limitlar, javob shakli.
