@@ -56,6 +56,10 @@ class MyConnector(Connector):
   429/503+Retry-After → `RateLimited`, boshqa ≥400 → `ConnectorError`. Ulagich o'zi `httpx` mijozi ochmaydi.
 - `ctx.tor` — Tor mijozi (xuddi `ctx.http` interfeysi), faqat `uses_tor = True` ulagichlarga; `TOR_PROXY_URL`
   bo'lmasa manba `auth_missing`. `slow_ms` — "sekin" (degraded) chegarasi, standart 15 s (Tor manbasi — 180 s).
+- "Eskirgan lenta" (degraded): eng yangi element 14 kundan eski. Ulagich elementlarni **o'zi mintaqa bo'yicha
+  filtrlasa** — `FetchResult.newest` da filtrdan oldingi eng yangi sanani bering (`newest_of(...)`), aks holda mintaqa
+  jim bo'lganda sog'lom lenta "degraded" bo'ladi. API'dan faqat mintaqa so'ralsa (umumiy yangilik ko'rinmaydi) —
+  `stale_check = False`. Kam yozadigan bitta sayt uchun — manba sozlamasida `config.stale_after_days`.
 - `FetchResult.state` — kursor (masalan oxirgi ko'rilgan ID/sana); `None` — o'zgarmaydi. Keyingi chaqiruvda
   `ctx.source.state` da keladi. Birinchi chaqiruvda (`state` bo'sh) `backfill_days` oynasini oling.
 - `RawItem` maydonlari: `title`, `url` (faqat http/https — boshqasi tashlanadi), `summary` (qisqa, ≤ 600 belgi),

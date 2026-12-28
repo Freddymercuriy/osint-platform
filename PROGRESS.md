@@ -7,9 +7,36 @@
 **Bosqich:** v2 yangilanishi tugadi (Bosqich 0–9) — tarmoq `feat/v2-upgrade` (`main` ga merge qilinmagan; v1 — `main` da).
 GitHub'da **default branch — `feat/v2-upgrade`** (2026-11-16, foydalanuvchi talabi bilan; `main` o'zgarmagan). Spetsifikatsiya: [`docs/upgrade-v2-spec.md`](docs/upgrade-v2-spec.md).
 Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks`** (tekshiruvlar bo'limi olib tashlandi — pastda).
-**Oxirgi yangilanish:** 2026-12-12
+**Oxirgi yangilanish:** 2026-12-28
 
 ## ▶️ DAVOM ETISH UCHUN
+
+### "Degraded" manbalar: sabablari va tuzatish (2026-12-28)
+- Egasi: *"degraded dagi muammolarni to'g'irla"*. 11 ta "degraded" manba, uch xil sabab (`source_runs` bo'yicha o'lchandi):
+  1. **Hostdagi DNS uzilishlari** (Gazeta.uz, Spot.uz, UZCERT, Xakep, SecurityLab ...): xatolarning 93% i soatning
+     :00 / :20 / :40 daqiqasida. Shu payt hostdagi boshqa loyihaning cron ishi (200 parallel ulanish) ishlaydi, asosiy DNS
+     qotadi, `systemd-resolved` esa tarmoq profilidagi **xato yozilgan ikkinchi DNS** ga o'tadi (javob bermaydi). Uzilish
+     ~30 s (95% — ≤ 57 s), manba esa keyingi yig'ishgacha (~12 daq) "degraded" bo'lib turardi.
+  2. **Mintaqa filtri ichida bo'lgan ulagichlar** (RansomLook, OTX): lenta har kuni yangilanadi, lekin oxirgi Markaziy Osiyo
+     elementi 14 kundan eski — "eskirgan lenta" deb hisoblanardi.
+  3. **Kam yozadigan saytlar** (Bitdefender Labs — 66 kungacha, KG-CERT — 301 kungacha tanaffus): 14 kun ularga mos emas.
+- Tuzatildi:
+  - `scheduler.run_source`: "ok" manbaning bitta o'tkinchi xatosi (`is_transient`: DNS, ulanish, timeout, 5xx, buzuq javob)
+    holatni o'zgartirmaydi va `consecutive_failures` ga qo'shilmaydi; xato tarixda qoladi, 60–90 s dan keyin
+    (`RECHECK_DELAY`) qayta tekshiriladi. Yana xato — avvalgi qoidalar (degraded → degraded → down, backoff intervaldan).
+    403 / 429 / kalit / 4xx — avvalgidek darhol. "Oxirgi 10 tadan 3 xato" qoidasi saqlangan. Asos: 2026-12-13…28 dagi tarmoq
+    xatolari seriyalarining 97% i (1195 / 1229) bitta xatodan iborat edi.
+  - `FetchResult.newest` (yangi): RansomLook, ransomware.live v2, OTX, URLhaus, ThreatFox butun lentaning (filtrdan
+    oldingi) eng yangi sanasini beradi. ransomware.live PRO va Cloudflare Radar faqat mintaqani so'raydi — `stale_check = False`.
+  - Migratsiya **`0031_slow_feed_thresholds`**: `stale_after_days` — Bitdefender Labs 90, KG-CERT 365 (admin qiymati
+    bo'lsa tegilmaydi).
+- Testlar: +10 funksiya (parametrlar bilan); 9 ta mutatsiya (tuzatish olib tashlangan nusxa) mos testlar bilan tutildi,
+  o'zgartirilmagan nazorat nusxasi o'tdi. To'liq `pytest`: 701 ta, hammasi o'tdi. Yangi kod jonli API'larda bazaga yozmasdan
+  sinaldi: RansomLook va OTX → `ok`.
+- SANS ISC va DarkForums — haqiqiy vaqtinchalik nosozlik (522 / timeout; Tor 275 s), keyingi yurishlarda o'zi tiklanadi.
+- **Kutilmoqda (egasi):** `docker compose restart backend` (yangi scheduler / ulagich kodi); hostdagi ikkinchi DNS manzilini
+  to'g'rilash; abuse.ch uchun yangi `ABUSECH_AUTH_KEY` (URLhaus, ThreatFox — `auth_missing`); `down` bo'lgan ikki Telegram
+  manbasi (72, 104) — akkaunt bu chatlarga a'zo emas: qayta qo'shilish yoki manbani o'chirish.
 
 ### Platforma tekshiruvi va tuzatishlar (2026-12-12, kechqurun)
 - Egasi: *"osint platformni tekshir va kamchiliklarni bartaraf et"*. Tekshirildi: konteynerlar, backend logi (3 soat),

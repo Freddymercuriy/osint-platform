@@ -53,7 +53,9 @@ filters (hudud / mavzu / chet el)  →  pipeline (URL, muddat, baseline, takror 
   qayta urinishgacha jonli hisob (`WaitInfo`); muddat o'tsa satr qayta o'qiladi.
 - **`services/events/scheduler.py`** — rejalashtiruvchi: `next_run_at = now + interval × random(1 ± jitter)`, xatoda
   eksponensial backoff (sayt ishlamasa — timeout / DNS / 5xx — ≤ 1 soat, blok / limit — ≤ 6 soat, intervaldan
-  tez emas; Retry-After / FloodWait), PostgreSQL advisory lock bilan yagona nusxa.
+  tez emas; Retry-After / FloodWait), PostgreSQL advisory lock bilan yagona nusxa. Ishlab turgan manbaning bitta
+  o'tkinchi xatosi (DNS, ulanish, timeout, 5xx, buzuq javob) holatni o'zgartirmaydi: 60–90 s dan keyin qayta
+  tekshiriladi, yana xato bo'lsa — `degraded` va odatiy backoff. Blok, limit, kalit, 4xx — darhol ko'rinadi.
 - **`services/connectors/`** — ulagichlar, tur bo'yicha ro'yxatga olinadi (`@register`); yozish qoidalari:
   [`docs/connectors.md`](connectors.md). `http.py` — xost navbati va pauzalar, shartli so'rov, holat kodlari, SSRF.
 - **`services/events/pipeline.py`** — bazaga yozish: http(s) havolalar, `EVENTS_SINCE` va kategoriya muddati, baseline
