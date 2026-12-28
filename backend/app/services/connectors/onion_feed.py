@@ -35,6 +35,8 @@ state: `seen` (sarlavha xeshlari), `fetched_at` {lenta url: oxirgi muvaffaqiyatl
 
 Spam: forumlarda bir xil reklama mavzusi har kuni qayta ochiladi (sarlavha bir xil, havola boshqa) — normallashgan
 sarlavha xeshi `state.seen` da saqlanadi va takrori olinmaydi.
+
+Bo'lim nomi (yozuv tegi) "dox" bo'lgan mavzular olinmaydi. Yangi forum ulash — `onion_discover.py`.
 """
 
 from __future__ import annotations
@@ -87,6 +89,16 @@ def _plain(text: str | None, limit: int) -> str:
     return " ".join(text.split())[:limit]
 
 
+def is_personal_data(name: str) -> bool:
+    """Xususiy shaxslar ma'lumoti bo'limi (Doxes ...) — qo'shilmaydi va butun sayt lentasidan ham olinmaydi."""
+    return "dox" in name.lower()
+
+
+def is_personal_entry(entry) -> bool:
+    """Lentadagi yozuvning bo'lim nomi (`category` teglari) shaxsiy ma'lumot bo'limimi."""
+    return any(is_personal_data(str(tag.get("term") or "")) for tag in entry.get("tags") or [])
+
+
 def title_key(title: str) -> str:
     """Qayta e'lonlarni tanish uchun: kichik harf, faqat harf / raqam (emoji, tinish belgisi farq qilmaydi)."""
     norm = _NORM.sub(" ", title.lower()).strip()
@@ -104,6 +116,8 @@ def parse_feed(content: bytes, feed: dict, site: str, host: str) -> list[RawItem
     category = feed.get("category") or None
     items: list[RawItem] = []
     for e in parsed.entries[:MAX_ITEMS_PER_FEED]:
+        if is_personal_entry(e):
+            continue  # butun sayt lentasida ham shaxsiy ma'lumot mavzulari olinmaydi
         title = _plain(getattr(e, "title", ""), 300)
         link = urldefrag(str(getattr(e, "link", "") or "").strip())[0]
         if not title or not is_onion_url(link) or _host(link) != host:
@@ -123,7 +137,7 @@ def parse_feed(content: bytes, feed: dict, site: str, host: str) -> list[RawItem
 class OnionFeedConnector(Connector):
     kind = "onion_feed"
     title = "Tor (.onion) RSS lentasi — darknet forum mavzulari"
-    config_fields = ("feeds", "site", "repost_memory")
+    config_fields = ("site",)  # `feeds` — obyektlar ro'yxati, JSON'da qoladi
     uses_tor = True
     slow_ms = 180_000  # 5 ta lenta Tor orqali: har biri 2–25 s
 

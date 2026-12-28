@@ -151,6 +151,46 @@ export const importSources = (sources: SourceInput[]) =>
   request<{ created: number; updated: number }>("POST", "/api/admin/sources/import", { sources });
 export const listConnectors = () => request<ConnectorInfo[]>("GET", "/api/admin/connectors");
 
+/* ------------------------------------------------------------------ onion havola */
+export type OnionSection = {
+  id: string;
+  name: string;
+  group: string | null;
+  category: string | null;
+  /** Tavsiya — oldindan belgilanadi */
+  selected: boolean;
+  /** false — qo'shib bo'lmaydi (shaxsiy ma'lumot bo'limi) */
+  allowed: boolean;
+};
+
+export type OnionExisting = { id: number; name: string; enabled: boolean; status: SourceStatus; address: string };
+
+export type OnionDiscovery = {
+  address: string;
+  engine: "mybb" | "xenforo" | "phpbb" | "rss" | null;
+  site: string | null;
+  name: string | null;
+  existing: OnionExisting | null;
+  match: "same_address" | "same_site" | null;
+  sections: OnionSection[];
+  feed_url: string | null;
+  samples: string[];
+};
+
+export type OnionSourceInput = {
+  address: string;
+  name: string;
+  site: string | null;
+  /** `sections` yoki `feed_url` — aynan bittasi */
+  sections?: Pick<OnionSection, "id" | "name" | "category">[];
+  feed_url: string | null;
+};
+
+export const discoverOnion = (url: string) => request<OnionDiscovery>("POST", "/api/admin/onion/discover", { url });
+export const createOnionSource = (data: OnionSourceInput) => request<Source>("POST", "/api/admin/onion/sources", data);
+export const changeOnionAddress = (id: number, url: string) =>
+  request<Source>("POST", `/api/admin/onion/sources/${id}/address`, { url });
+
 export type CollectorAdmin = {
   enabled: boolean;
   running: boolean;

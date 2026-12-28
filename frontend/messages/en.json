@@ -393,7 +393,8 @@
       "summary": "Summary selector (CSS)",
       "limit": "Item limit",
       "days": "Days back",
-      "max_pages": "Max pages"
+      "max_pages": "Max pages",
+      "site": "Forum name"
     },
     "tg": {
       "pick": "Pick from my Telegram chats",
@@ -465,6 +466,36 @@
       "media": "Media (news sites, Google News)",
       "community": "Community (Telegram channels)",
       "underground": "Underground (leak / dark-web chats)"
+    },
+    "onion": {
+      "button": "Onion link",
+      "title": "Add an onion link",
+      "url": "Onion link",
+      "check": "Check",
+      "intro": "The platform finds the rest; only RSS feeds open to guests are read.",
+      "checking": "Checking over Tor. Usually up to half a minute, sometimes 2–3 minutes.",
+      "done": "Check finished.",
+      "already": "This address is already connected: {name}",
+      "open": "Open source",
+      "sameSite": "{name} is connected at a different address. If the forum has changed its address, move this source to the new one.",
+      "sameSiteWarning": "Make sure the new address comes from the forum's official announcement: fake copies open under the same name too.",
+      "currentAddress": "Current address",
+      "newAddress": "New address",
+      "address": "Address",
+      "move": "Change address",
+      "separate": "Add as a separate source",
+      "name": "Name",
+      "sections": "Sections",
+      "others": "Other sections ({count})",
+      "selected": "Sections selected: {count}",
+      "auto": "automatic",
+      "forbidden": "Personal data sections are not added.",
+      "wholeFeed": "Sections cannot be selected; a single feed for the whole site is read.",
+      "samples": "Sample headlines",
+      "add": "Add",
+      "addedNotice": "Added: {name}. The first collection runs within a minute.",
+      "movedNotice": "Address changed: {name}.",
+      "formHint": "You can add an onion forum from its link, without writing JSON."
     }
   },
   "adminSystem": {

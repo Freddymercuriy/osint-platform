@@ -190,6 +190,71 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uz": "{message}",
         "ru": "Неверная конфигурация: {message}",
         "en": "Invalid configuration: {message}"},
+    # ------------------------------------------------------------ onion manbalarini qo'shish
+    "onion_address_invalid": {
+        "uz": "{message}",
+        "ru": "Некорректный onion-адрес: {message}",
+        "en": "Invalid onion address: {message}"},
+    "onion_address_taken": {
+        "uz": "Bu manzil \"{name}\" manbasida bor",
+        "ru": "Этот адрес уже подключён в источнике «{name}»",
+        "en": "This address is already used by the source \"{name}\""},
+    "tor_not_configured": {
+        "uz": "Tor proksi sozlanmagan (TOR_PROXY_URL)",
+        "ru": "Прокси Tor не настроен (TOR_PROXY_URL)",
+        "en": "The Tor proxy is not configured (TOR_PROXY_URL)"},
+    "onion_unreachable": {
+        "uz": "Sayt Tor orqali javob bermadi: {message}",
+        "ru": "Сайт не ответил через Tor: {message}",
+        "en": "The site did not respond over Tor: {message}"},
+    "onion_blocked": {
+        "uz": "Sayt kirishni cheklagan (chetlab o'tilmaydi): {message}",
+        "ru": "Сайт ограничил доступ (обход не выполняется): {message}",
+        "en": "The site restricts access (it is not bypassed): {message}"},
+    "onion_feed_not_found": {
+        "uz": "Mehmonga ochiq RSS lentasi topilmadi",
+        "ru": "Открытая для гостей RSS-лента не найдена",
+        "en": "No RSS feed open to guests was found"},
+    "onion_reason_missing": {
+        "uz": "Matnda .onion manzil topilmadi",
+        "ru": "В тексте не найден .onion-адрес",
+        "en": "No .onion address found in the text"},
+    "onion_reason_v2": {
+        "uz": "Bu eski v2 manzil (16 belgi), u endi ishlamaydi — 56 belgili v3 manzilni kiriting",
+        "ru": "Это старый адрес v2 (16 символов), он больше не работает — укажите адрес v3 из 56 символов",
+        "en": "This is an old v2 address (16 characters) that no longer works — enter the 56-character v3 address"},
+    "onion_reason_checksum": {
+        "uz": "Manzil nazorat summasiga mos emas — to'liq va xatosiz nusxalanganini tekshiring",
+        "ru": "Контрольная сумма адреса не сходится — проверьте, что он скопирован полностью и без ошибок",
+        "en": "The address checksum does not match — make sure it was copied completely and correctly"},
+    "onion_reason_multiple": {
+        "uz": "Matnda ikki xil .onion manzil bor — bittasini qoldiring",
+        "ru": "В тексте два разных .onion-адреса — оставьте один",
+        "en": "The text contains two different .onion addresses — keep only one"},
+    "onion_reason_login": {
+        "uz": "Lenta o'rniga login yoki CAPTCHA sahifasi qaytdi",
+        "ru": "Вместо ленты открылась страница входа или CAPTCHA",
+        "en": "A login or CAPTCHA page was returned instead of the feed"},
+    "onion_reason_dox": {
+        "uz": "Shaxsiy ma'lumot bo'limi qo'shilmaydi: {name}",
+        "ru": "Раздел с персональными данными не добавляется: {name}",
+        "en": "A personal data section cannot be added: {name}"},
+    "onion_reason_section_id": {
+        "uz": "Bo'lim raqami noto'g'ri",
+        "ru": "Некорректный номер раздела",
+        "en": "Invalid section number"},
+    "onion_reason_one_of": {
+        "uz": "Bo'limlar yoki lenta manzili — aynan bittasi berilishi kerak",
+        "ru": "Нужно указать ровно одно: разделы или адрес ленты",
+        "en": "Provide exactly one of: sections or a feed URL"},
+    "onion_reason_feed_url": {
+        "uz": "Lenta manzili forum bilan bitta .onion saytda bo'lishi kerak",
+        "ru": "Лента должна находиться на том же .onion-сайте, что и форум",
+        "en": "The feed must be on the same .onion site as the forum"},
+    "onion_reason_not_onion": {
+        "uz": "Bu manba Tor (.onion) lentasi emas",
+        "ru": "Этот источник не является лентой Tor (.onion)",
+        "en": "This source is not a Tor (.onion) feed"},
     "category_other_protected": {
         "uz": "'other' — zaxira kategoriya, o'chirib bo'lmaydi",
         "ru": "'other' — резервная категория, её нельзя отключить",

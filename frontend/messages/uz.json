@@ -393,7 +393,8 @@
       "summary": "Qisqacha mazmun selektori (CSS)",
       "limit": "Elementlar chegarasi",
       "days": "Necha kun orqaga",
-      "max_pages": "Maksimal sahifalar"
+      "max_pages": "Maksimal sahifalar",
+      "site": "Forum nomi"
     },
     "tg": {
       "pick": "Telegram chatlarimdan tanlash",
@@ -465,6 +466,36 @@
       "media": "OAV (yangilik saytlari, Google News)",
       "community": "Hamjamiyat (Telegram kanallar)",
       "underground": "Yashirin (leak / darkweb chatlari)"
+    },
+    "onion": {
+      "button": "Onion havola",
+      "title": "Onion havola qo'shish",
+      "url": "Onion havola",
+      "check": "Tekshirish",
+      "intro": "Qolganini platforma o'zi topadi; faqat mehmonga ochiq RSS lentalari o'qiladi.",
+      "checking": "Tor orqali tekshirilmoqda. Odatda yarim daqiqagacha, ba'zan 2–3 daqiqa davom etadi.",
+      "done": "Tekshirish tugadi.",
+      "already": "Bu manzil allaqachon ulangan: {name}",
+      "open": "Manbani ochish",
+      "sameSite": "{name} boshqa manzilda ulangan. Forum manzilini almashtirgan bo'lsa, shu manbani yangi manzilga o'tkazing.",
+      "sameSiteWarning": "Yangi manzil forumning rasmiy e'lonidan olinganini tekshiring: soxta nusxalar ham shu nom bilan ochiladi.",
+      "currentAddress": "Hozirgi manzil",
+      "newAddress": "Yangi manzil",
+      "address": "Manzil",
+      "move": "Manzilni almashtirish",
+      "separate": "Alohida manba qilib qo'shish",
+      "name": "Nom",
+      "sections": "Bo'limlar",
+      "others": "Boshqa bo'limlar ({count})",
+      "selected": "Tanlangan bo'limlar: {count}",
+      "auto": "avtomatik",
+      "forbidden": "Shaxsiy ma'lumot bo'limi qo'shilmaydi.",
+      "wholeFeed": "Bo'limlarni tanlab bo'lmaydi, butun saytning bitta lentasi o'qiladi.",
+      "samples": "Namuna sarlavhalar",
+      "add": "Qo'shish",
+      "addedNotice": "Qo'shildi: {name}. Birinchi yig'ish bir daqiqa ichida.",
+      "movedNotice": "Manzil almashtirildi: {name}.",
+      "formHint": "Onion forumni JSON yozmasdan, havola orqali qo'shish mumkin."
     }
   },
   "adminSystem": {

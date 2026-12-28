@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, MessageCircle, RefreshCw } from "lucide-react";
+import { FlaskConical, Link2, MessageCircle, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
 import { Button, ErrorBanner, Input, Label, Select } from "@/components/ui";
@@ -15,9 +15,13 @@ import { LANGS, humanInterval } from "./lib";
 
 const NUMERIC_FIELDS = new Set(["limit", "days", "max_pages"]);
 const ARRAY_FIELDS = new Set(["countries"]);
-const KNOWN_FIELDS = new Set(["url", "query", "countries", "chat", "channel", "item", "title", "link", "date", "date_format", "summary", "limit", "days", "max_pages"]);
+const KNOWN_FIELDS = new Set(["url", "query", "countries", "chat", "channel", "item", "title", "link", "date", "date_format", "summary", "limit", "days", "max_pages", "site"]);
 
 const pretty = (o: unknown) => JSON.stringify(o, null, 2);
+
+/** Obyekt yoki obyektlar ro'yxati — matn maydonida tahrirlab bo'lmaydi (faqat JSON'da). */
+const isStructured = (v: unknown): boolean =>
+  Array.isArray(v) ? v.some((x) => x !== null && typeof x === "object") : v !== null && typeof v === "object";
 
 function rawOf(name: string, v: unknown): string {
   if (v === undefined || v === null) return "";
@@ -156,12 +160,14 @@ function TelegramPicker({ onPick }: { onPick: (v: string) => void }) {
 }
 
 export default function SourceForm({
-  source, connectors, onClose, onSaved,
+  source, connectors, onClose, onSaved, onOnion,
 }: {
   source: Source | null;
   connectors: ConnectorInfo[];
   onClose: () => void;
   onSaved: (s: Source, created: boolean) => void;
+  /** Onion havola dialogiga o'tish */
+  onOnion: () => void;
 }) {
   const t = useTranslations("adminSources");
   const tc = useTranslations("common");
@@ -378,7 +384,15 @@ export default function SourceForm({
             {kind === "telegram_user" && (
               <TelegramPicker onPick={(v) => setField("chat", v)} />
             )}
-            {fields.map((n) => {
+            {!editing && kind === "onion_feed" && (
+              <div className="rounded-lg border border-border bg-surface-2 p-3">
+                <p className="text-sm text-fg-muted">{t("onion.formHint")}</p>
+                <Button variant="secondary" size="sm" icon={Link2} className="mt-2" onClick={onOnion}>
+                  {t("onion.button")}
+                </Button>
+              </div>
+            )}
+            {fields.filter((n) => !isStructured(config[n])).map((n) => {
               const label = KNOWN_FIELDS.has(n) ? t(`fields.${n}`) : n;
               const id = `${uid}-f-${n}`;
               return (

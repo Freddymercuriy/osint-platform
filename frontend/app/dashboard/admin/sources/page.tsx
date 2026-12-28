@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  Database, Download, FlaskConical, History, KeyRound, Pencil, Play, Plus, Power, PowerOff, Search, Trash2, Upload,
+  Database, Download, FlaskConical, History, KeyRound, Link2, Pencil, Play, Plus, Power, PowerOff, Search, Trash2, Upload,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SourceStatusBadge, { SOURCE_STATUS_TONE } from "@/components/admin/SourceStatusBadge";
+import OnionDialog from "@/components/admin/sources/OnionDialog";
 import Overlay from "@/components/admin/sources/Overlay";
 import { RunResultView, TestResultView } from "@/components/admin/sources/Results";
 import RunsPanel from "@/components/admin/sources/RunsPanel";
@@ -66,6 +67,7 @@ function SourcesView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [form, setForm] = useState<{ source: Source | null } | null>(null);
+  const [onion, setOnion] = useState(false);
   const [runsFor, setRunsFor] = useState<Source | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -112,6 +114,22 @@ function SourcesView() {
       replaceRow(await getSource(id));
     } catch {
       /* satr eskirgan holda qoladi */
+    }
+  };
+
+  const onionSaved = (s: Source, created: boolean) => {
+    setNotice({ tone: "ok", text: t(created ? "onion.addedNotice" : "onion.movedNotice", { name: s.name }) });
+    setSources((cur) => {
+      if (!cur) return cur;
+      return cur.some((x) => x.id === s.id) ? cur.map((x) => (x.id === s.id ? s : x)) : [...cur, s];
+    });
+  };
+  const openSource = async (id: number) => {
+    setOnion(false);
+    try {
+      setForm({ source: sources?.find((x) => x.id === id) ?? (await getSource(id)) });
+    } catch (e) {
+      setNotice({ tone: "err", text: (e as Error).message });
     }
   };
 
@@ -252,6 +270,7 @@ function SourcesView() {
             aria-label={t("import")}
             onChange={(e) => onFile(e.target.files?.[0])}
           />
+          <Button variant="secondary" icon={Link2} onClick={() => setOnion(true)}>{t("onion.button")}</Button>
           <Button icon={Plus} onClick={() => setForm({ source: null })}>{t("add")}</Button>
         </div>
       </div>
@@ -478,6 +497,10 @@ function SourcesView() {
           source={form.source}
           connectors={connectors}
           onClose={() => setForm(null)}
+          onOnion={() => {
+            setForm(null);
+            setOnion(true);
+          }}
           onSaved={(s, created) => {
             setForm(null);
             setNotice({ tone: "ok", text: t(created ? "createdNotice" : "savedNotice", { name: s.name }) });
@@ -486,6 +509,8 @@ function SourcesView() {
           }}
         />
       )}
+
+      {onion && <OnionDialog onClose={() => setOnion(false)} onSaved={onionSaved} onOpenSource={openSource} />}
 
       {runsFor && <RunsPanel source={runsFor} onClose={() => setRunsFor(null)} />}
 
