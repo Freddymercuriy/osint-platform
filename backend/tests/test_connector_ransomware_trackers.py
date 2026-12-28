@@ -132,6 +132,22 @@ async def test_ransomlook_real_fixture_keeps_only_central_asia():
     assert it.published is not None and it.published.tzinfo is not None
 
 
+async def test_newest_is_the_whole_feed_not_only_central_asia():
+    posts = _rl([{"post_title": "Elsewhere Inc (elsewhere.com)", "group_name": "akira",
+                  "discovered": "2026-12-28 03:16:23.560557", "description": "", "link": None}])
+    res = await CONNECTORS["ransomlook"]().fetch(_ctx("ransomlook", lambda r: httpx.Response(200, json=posts)))
+    assert len(res.items) == 1 and res.items[0].published < res.newest
+    assert res.newest == datetime(2026, 12, 28, 3, 16, 23, 560557, tzinfo=UTC)
+
+    rows = [{"victim": "A", "group": "x", "country": "US", "discovered": "2026-12-27T21:11:52+00:00"},
+            {"victim": "B", "group": "x", "country": "FR", "attackdate": "2026-12-20T00:00:00+00:00"},
+            {"victim": "C", "group": "x", "country": "DE"}]
+    res = await CONNECTORS["ransomware_live"]().fetch(_ctx("ransomware_live", lambda r: httpx.Response(200, json=rows)))
+    assert res.items == [] and res.newest == datetime(2026, 12, 27, 21, 11, 52, tzinfo=UTC)
+    res = await CONNECTORS["ransomware_live"]().fetch(_ctx("ransomware_live", lambda r: httpx.Response(200, json=[])))
+    assert res.newest is None
+
+
 async def test_ransomlook_domain_country_and_links_never_onion():
     extra = [
         {"post_title": "Acme Steel (acme.kz)", "group_name": "Qilin", "discovered": "2026-11-12 10:00:00.5",

@@ -13,8 +13,11 @@ Havola — ransomlook.io dagi ommaviy sahifa; `.onion` hech qachon berilmaydi. E
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
-from app.services.connectors.base import ConfigError, Connector, ConnectorError, FetchContext, FetchResult, RawItem, register
+from app.services.connectors.base import (
+    ConfigError, Connector, ConnectorError, FetchContext, FetchResult, RawItem, newest_of, register,
+)
 from app.services.connectors.ransomware_live import CA_CODES, victim_item
 from app.services.events.filters import _parse_iso
 from app.services.events.geo import detect_countries
@@ -27,6 +30,10 @@ def extract_domain(title: str) -> str:
     """Sarlavhadagi birinchi domenga o'xshash so'z (masalan "Acme (acme.kz)")."""
     m = _DOMAIN_RE.search((title or "").replace("%20", " "))
     return m.group(1).lower() if m else ""
+
+
+def _discovered(post: dict) -> datetime | None:
+    return _parse_iso((post.get("discovered") or "").replace(" ", "T"))
 
 
 def post_link(link: str | None, group: str) -> str:
@@ -74,7 +81,7 @@ class RansomLookConnector(Connector):
             group = v.get("group_name") or "?"
             items.append(victim_item(
                 victim=title, group=group, country=country, domain=domain, activity="",
-                description=desc[:400], discovered=_parse_iso((v.get("discovered") or "").replace(" ", "T")),
+                description=desc[:400], discovered=_discovered(v),
                 link=post_link(v.get("link"), group), source="ransomlook",
             ))
-        return FetchResult(items, resp.status_code)
+        return FetchResult(items, resp.status_code, newest=newest_of(_discovered(v) for v in data if isinstance(v, dict)))

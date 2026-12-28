@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -59,6 +60,15 @@ async def test_urlhaus_regional_filter_defang_and_links():
     assert uz.url == "https://urlhaus.abuse.ch/url/3000001/"
     assert uz.dedup_key == "ioc:url:http://cdn.example-bank.uz/files/update.apk"
     assert uz.published is not None and uz.published.tzinfo is not None
+
+
+@pytest.mark.parametrize("kind,rows_key,date_key", [("urlhaus", "urls", "date_added"), ("threatfox", "data", "first_seen")])
+async def test_abusech_newest_is_the_whole_feed(kind, rows_key, date_key):
+    row = {"id": "1", "url": "http://malware.example.com/a", "ioc": "malware.example.com", "ioc_type": "domain",
+           date_key: "2026-12-28 04:00:00 UTC"}
+    body = {"query_status": "ok", rows_key: [{**row, date_key: "2026-12-27 04:00:00 UTC"}, row, {**row, date_key: None}]}
+    res = await get_connector(kind).fetch(_ctx(kind, lambda r: httpx.Response(200, json=body)))
+    assert res.items == [] and res.newest == datetime(2026, 12, 28, 4, tzinfo=UTC)
 
 
 async def test_urlhaus_item_url_is_never_the_malicious_url():

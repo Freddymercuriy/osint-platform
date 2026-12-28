@@ -41,6 +41,7 @@ class RansomwareLiveProConnector(Connector):
     key = "required"
     default_key_env = "RANSOMWARE_LIVE_API_KEY"
     config_fields = ("countries",)
+    stale_check = False  # faqat shu davlatlar so'raladi: haftalab yangi qurbon bo'lmasligi — nosozlik emas
 
     def validate_config(self, config: dict) -> None:
         countries = config.get("countries")

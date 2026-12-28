@@ -8,6 +8,8 @@
 - Xato → eksponensial backoff (jitter bilan). Sayt shunchaki ishlamasa (timeout, DNS, 5xx) — kutish ≤ 1 soat
   (uzilish tugagach manba bir soat ichida qayta tekshiriladi); blok / limit (403, 429, CAPTCHA) — ≤ 6 soat.
   Hech qachon manbaning o'z intervalidan tez emas. 429/503 Retry-After va Telegram FloodWait hurmat qilinadi.
+  Istisno — ishlab turgan manbaning birinchi o'tkinchi xatosi (DNS, timeout, 5xx): holati o'zgarmaydi va 60–90 s dan
+  keyin bir marta qayta tekshiriladi; shu ham xato bo'lsa — "degraded" va odatiy backoff.
 - PostgreSQL advisory lock: ikkinchi worker ikkinchi rejalashtiruvchini ishga tushirmaydi
   (Telethon sessiya fayli ikki jarayonda ishlatilmasligi kerak — yig'uvchi API jarayoni ichida).
 
@@ -34,6 +36,7 @@ from app.models import AdminAlert, Category, Source, SourceRun
 from app.services.connectors import get_connector
 from app.services.connectors.base import (
     AuthMissing,
+    ConfigError,
     ConnectorError,
     FetchContext,
     FetchResult,
@@ -55,6 +58,7 @@ DOWN_MAX_BACKOFF = 3600  # sayt ishlamayapti (timeout, DNS, 5xx): soatiga ≤ 1 
 MAX_RETRY_AFTER = 24 * 3600
 AUTH_RECHECK = 3600  # kalit yo'q manbani qayta tekshirish oralig'i
 DOWN_AFTER = 3  # ketma-ket shuncha xatodan keyin "down"
+RECHECK_DELAY = (60.0, 90.0)  # ishlab turgan manbaning bitta o'tkinchi xatosi — shuncha soniyadan keyin qayta tekshiruv
 RATE_LIMIT_BLOCKED_AFTER = 3600  # sayt shuncha soniya (Retry-After) kutishni so'rasa — bitta 429 ham "blocked"
 SLOW_MS = 15_000
 STALE_DAYS = 14  # lentaning eng yangi elementi shundan eski bo'lsa — "degraded"
@@ -87,6 +91,14 @@ def backoff_cap(error: ConnectorError, interval: int) -> float:
     (timeout, DNS, 5xx) — 1 soat: uzoq uzilishdan keyin ham manba sayt tiklanganidan ≤ 1 soat o'tib qayta tekshiriladi
     (6 soatlik chegara bilan tiklangan sayt soatlab "ishlamayapti" bo'lib turardi). Intervaldan tez emas."""
     return max(interval, MAX_BACKOFF if isinstance(error, SourceBlocked) else DOWN_MAX_BACKOFF)
+
+
+def is_transient(error: ConnectorError) -> bool:
+    """Bir daqiqada o'tib ketishi mumkin bo'lgan xato: tarmoq (DNS, ulanish, timeout), sayt serveri (5xx), buzuq javob.
+    Sayt aniq rad etgan hollar (blok, limit, kalit, 4xx) va sozlama xatosi — yo'q: tez takrorlash foydasiz."""
+    if isinstance(error, (SourceBlocked, AuthMissing, ConfigError)):
+        return False
+    return error.http_status is None or error.http_status >= 500
 
 
 def initial_offset(interval: int, rng: random.Random | None = None) -> float:
@@ -259,7 +271,7 @@ async def run_source(source_id: int, *, manual: bool = False) -> RunSummary:
             items = apply_filters(raw, view) if (view.region_filter or view.cyber_filter) else raw
             stats = await pipeline.store_items(db, source, items, now, baseline=baseline)
             source = await db.get(Source, source_id)  # store_items commit qildi
-            newest = max((pipeline.aware(i.published, now) for i in raw if i.published), default=None)
+            newest = result.newest or max((pipeline.aware(i.published, now) for i in raw if i.published), default=None)
             if newest is not None:
                 source.newest_item_at = newest
             failures_recent = await db.scalar(text(
@@ -298,10 +310,17 @@ async def run_source(source_id: int, *, manual: bool = False) -> RunSummary:
             await pipeline.notify_new(db, stats.records)
         else:
             assert error is not None
-            source.consecutive_failures += 1
+            # Ishlab turgan manbaning bitta o'tkinchi xatosi — hali hukm emas (o'lchov 2026-12-13…28: tarmoq xatolarining
+            # 97% i keyingi urinishda takrorlanmagan, manba esa butun interval "degraded" bo'lib turgan). Holat saqlanadi,
+            # xato tarixga yoziladi va tez qayta tekshiriladi; yana xato bo'lsa — pastdagi odatiy yo'l.
+            recheck = source.status == "ok" and source.last_outcome in ("ok", "not_modified") and is_transient(error)
+            if not recheck:
+                source.consecutive_failures += 1
             source.last_error = str(error)[:2000]
             source.last_http_status = error.http_status
-            if isinstance(error, AuthMissing):
+            if recheck:
+                delay = min(source.interval_seconds, random.uniform(*RECHECK_DELAY))
+            elif isinstance(error, AuthMissing):
                 source.status = "auth_missing"
                 delay = max(AUTH_RECHECK, source.interval_seconds)
             else:

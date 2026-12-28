@@ -14,7 +14,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.services.connectors.base import (
-    AuthMissing, Connector, ConnectorError, FetchContext, FetchResult, RawItem, RateLimited, SourceBlocked, register,
+    AuthMissing, Connector, ConnectorError, FetchContext, FetchResult, RawItem, RateLimited, SourceBlocked, newest_of,
+    register,
 )
 from app.services.events.filters import _clean, _parse_iso
 from app.services.events.geo import detect_countries
@@ -83,7 +84,8 @@ class OtxPulsesConnector(Connector):
         limit = int(cfg.get("limit") or 50)
         max_pages = int(cfg.get("max_pages") or 5)
 
-        since = None if ctx.dry_run else (ctx.source.state or {}).get("modified_since")
+        cursor = None if ctx.dry_run else (ctx.source.state or {}).get("modified_since")
+        since = cursor
         if not since:
             since = (datetime.now(UTC) - timedelta(days=ctx.source.backfill_days or 14)).strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -122,7 +124,8 @@ class OtxPulsesConnector(Connector):
             if drained or ordered_asc:
                 state = {"modified_since": max(mods)}
         note = None if drained else f"{max_pages} sahifa chegarasiga yetildi"
-        return FetchResult(items, status, state=state, note=note)
+        # Kursor — oxirgi ko'rilgan pulse vaqti: bu safar yangisi bo'lmasa ham lentaning yangiligi ma'lum
+        return FetchResult(items, status, state=state, note=note, newest=newest_of(map(_parse_iso, [*mods, cursor])))
 
     def _item(self, pulse: dict, wanted: set[str]) -> RawItem | None:
         pid = pulse.get("id")

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.services.connectors.base import (
-    AuthMissing, ConfigError, Connector, ConnectorError, FetchContext, FetchResult, RawItem, register,
+    AuthMissing, ConfigError, Connector, ConnectorError, FetchContext, FetchResult, RawItem, newest_of, register,
 )
 from app.services.connectors.http import raise_for_status
 from app.services.connectors.indicators import (
@@ -96,11 +96,12 @@ class URLhausConnector(Connector):
         if not _check_status(data, resp.status_code):
             return FetchResult([], resp.status_code)
         items: list[RawItem] = []
-        for row in data.get("urls") or []:
+        rows = data.get("urls") or []
+        for row in rows:
             item = self._item(row)
             if item:
                 items.append(item)
-        return FetchResult(items, resp.status_code)
+        return FetchResult(items, resp.status_code, newest=newest_of(parse_abusech_ts(r.get("date_added")) for r in rows))
 
     @staticmethod
     def _item(row: dict[str, Any]) -> RawItem | None:
@@ -164,14 +165,16 @@ class ThreatFoxConnector(Connector):
             return FetchResult([], resp.status_code)
         items: list[RawItem] = []
         newest: datetime | None = None
-        for row in data.get("data") or []:
+        rows = data.get("data") or []
+        for row in rows:
             item = self._item(row)
             if item:
                 items.append(item)
                 if item.published and (newest is None or item.published > newest):
                     newest = item.published
         state = {"last_seen": newest.isoformat()} if newest and not ctx.dry_run else None
-        return FetchResult(items, resp.status_code, state=state)
+        return FetchResult(items, resp.status_code, state=state,
+                           newest=newest_of(parse_abusech_ts(r.get("first_seen")) for r in rows))
 
     @staticmethod
     def _item(row: dict[str, Any]) -> RawItem | None:

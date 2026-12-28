@@ -162,6 +162,124 @@ async def test_failures_backoff_down_and_recovery(db, monkeypatch):
     assert s.status in ("ok", "degraded") and s.last_success_at is not None
 
 
+async def _healthy_source(db, monkeypatch, mode, **kw) -> Source:
+    """Bir marta muvaffaqiyatli yig'ilgan ("ok") manba; keyingi javoblarni `mode["fail"]` belgilaydi (None — ishlaydi)."""
+    from app.services.connectors import http
+
+    def handler(req):
+        if callable(mode["fail"]):
+            return mode["fail"](req)
+        return httpx.Response(200, content=rss([("Item", "https://feed.example/1", ago(hours=1))]),
+                              headers={"content-type": "application/rss+xml"})
+
+    mode["fail"] = None
+    s = await _source(db, **kw)
+    use_transport(monkeypatch, handler)
+    assert (await scheduler.run_source(s.id)).ok
+    s = await _reload(db, s)
+    assert s.status == "ok" and s.last_outcome == "ok"
+    http.reset_gates()  # DNS keshi ham tozalanadi — keyingi so'rov xostni qayta aniqlaydi
+    return s
+
+
+def _raise(exc_type):
+    def fail(req):
+        raise exc_type("boom", request=req)
+    return fail
+
+
+@pytest.mark.parametrize("fail", [
+    "dns", _raise(httpx.ConnectError), _raise(httpx.ConnectTimeout), _raise(httpx.ReadTimeout),
+    lambda req: httpx.Response(522), lambda req: httpx.Response(500),
+    lambda req: httpx.Response(200, html="<!DOCTYPE html><html><body>Texnik ishlar</body></html>"),
+], ids=["dns", "connect", "connect-timeout", "read-timeout", "522", "500", "html"])
+async def test_single_transient_failure_is_rechecked_before_any_verdict(db, monkeypatch, fail):
+    """Hostdagi DNS har 20 daqiqada ~30 s qotardi (2026-12): har safar 4-5 ta sog'lom manba butun interval davomida
+    "degraded" bo'lib turardi. Bitta o'tkinchi xato holatni o'zgartirmaydi — 60–90 s dan keyin qayta tekshiriladi."""
+    import socket
+
+    from app.services.connectors import http
+
+    mode: dict = {}
+    s = await _healthy_source(db, monkeypatch, mode, interval_seconds=21600)
+    if fail == "dns":
+        def no_dns(host):
+            raise socket.gaierror(-3, "Temporary failure in name resolution")
+        good = http.RESOLVER
+        monkeypatch.setattr(http, "RESOLVER", no_dns)
+    else:
+        mode["fail"] = fail
+    r = await scheduler.run_source(s.id)
+    s = await _reload(db, s)
+    assert not r.ok and r.outcome == "error"
+    assert s.status == r.status == "ok" and s.consecutive_failures == 0 and s.down_since is None
+    # xato yashirilmaydi: manbada ham, tarixda ham bor
+    run = await db.scalar(select(SourceRun).where(SourceRun.source_id == s.id).order_by(SourceRun.id.desc()))
+    assert s.last_outcome == "error" and s.last_error and not run.ok and run.error == s.last_error
+    lo, hi = scheduler.RECHECK_DELAY
+    assert lo <= (s.next_run_at - s.last_check_at).total_seconds() <= hi and lo <= run.wait_seconds + 1 <= hi + 1
+
+    if fail == "dns":
+        monkeypatch.setattr(http, "RESOLVER", good)
+    mode["fail"] = None
+    assert (await scheduler.run_source(s.id)).ok
+    s = await _reload(db, s)
+    assert s.status == "ok" and s.last_error is None and s.last_outcome == "ok"
+    assert (s.next_run_at - s.last_check_at).total_seconds() >= 0.8 * 21600  # yana odatiy jadval
+
+
+async def test_real_outage_is_still_reported_after_the_recheck(db, monkeypatch):
+    """Qayta tekshiruv ham xato bo'lsa — avvalgi qoidalar: degraded, degraded, down; backoff interval'dan boshlanadi."""
+    mode: dict = {}
+    s = await _healthy_source(db, monkeypatch, mode)
+    mode["fail"] = lambda req: httpx.Response(503)
+    statuses, waits, failures = [], [], []
+    for _ in range(4):
+        await scheduler.run_source(s.id)
+        s = await _reload(db, s)
+        statuses.append(s.status)
+        failures.append(s.consecutive_failures)
+        waits.append((s.next_run_at - s.last_check_at).total_seconds())
+    assert statuses == ["ok", "degraded", "degraded", "down"] and failures == [0, 1, 2, 3]
+    assert s.down_since is not None
+    assert waits[0] <= 90 and 480 <= waits[1] <= 720 and 960 <= waits[2] <= 1440 and 1920 <= waits[3] <= 2880
+
+
+@pytest.mark.parametrize("code,status", [(403, "blocked"), (429, "degraded"), (401, "auth_missing"), (404, "degraded")])
+async def test_refusals_are_not_rechecked_quickly(db, monkeypatch, code, status):
+    """Sayt aniq rad etsa (blok, limit, kalit, sahifa yo'q) — tez takrorlash yo'q, holat darhol ko'rinadi."""
+    mode: dict = {}
+    s = await _healthy_source(db, monkeypatch, mode)
+    mode["fail"] = lambda req: httpx.Response(code)
+    await scheduler.run_source(s.id)
+    s = await _reload(db, s)
+    assert s.status == status and s.consecutive_failures == 1
+    assert (s.next_run_at - s.last_check_at).total_seconds() >= 480
+
+
+async def test_flapping_source_is_still_degraded(db, monkeypatch):
+    """Navbatma-navbat xato / ishlaydi: har xato alohida o'tkinchi, lekin oxirgi 10 yurishda 3 ta — "degraded"."""
+    mode: dict = {}
+    s = await _healthy_source(db, monkeypatch, mode)
+    seen = []
+    for _ in range(3):
+        for fail in (lambda req: httpx.Response(500), None):
+            mode["fail"] = fail
+            await scheduler.run_source(s.id)
+        seen.append((await _reload(db, s)).status)
+    assert seen == ["ok", "ok", "degraded"]
+
+
+async def test_recheck_is_never_slower_than_the_source_interval(db, monkeypatch):
+    mode: dict = {}
+    s = await _healthy_source(db, monkeypatch, mode, interval_seconds=60)
+    monkeypatch.setattr(scheduler, "RECHECK_DELAY", (90.0, 90.0))
+    mode["fail"] = lambda req: httpx.Response(500)
+    await scheduler.run_source(s.id)
+    s = await _reload(db, s)
+    assert (s.next_run_at - s.last_check_at).total_seconds() <= 60
+
+
 async def test_long_outage_is_rechecked_hourly_and_banner_clears(db, monkeypatch, client, analyst_headers):
     """Sputnik Кыргызстан ssenariysi: DNS xatosi → timeout'lar → 503 (soatlab). Kutish 1 soatdan oshmaydi (avval
     6 soatgacha o'sardi — sayt tiklangach ham banner soatlab "ishlamayapti · qayta urinish 2 soatdan keyin" edi);
@@ -334,6 +452,24 @@ async def test_quiet_feed_is_ok_when_connector_skips_stale_check(db, monkeypatch
     assert (await _reload(db, s)).status == "ok"
 
 
+@pytest.mark.parametrize("newest_post_days,status", [(0, "ok"), (30, "degraded")])
+async def test_tracker_staleness_is_judged_by_the_whole_feed(db, monkeypatch, newest_post_days, status):
+    """RansomLook har kuni yangilanadi, lekin Markaziy Osiyo qurboni 14 kundan beri yo'q edi — manba "degraded" bo'lib
+    turardi. Endi lentaning o'zi (mintaqa filtridan oldin) tekshiriladi: lenta haqiqatan to'xtasa — baribir "degraded"."""
+    def post(title, when):
+        return {"post_title": title, "group_name": "qilin", "discovered": when.strftime("%Y-%m-%d %H:%M:%S.%f"),
+                "description": "", "link": None}
+
+    s = await _source(db, kind="ransomlook", config={"countries": ["KZ"]})
+    newest = ago(days=newest_post_days, hours=1)
+    use_transport(monkeypatch, lambda req: httpx.Response(200, json=[
+        post("Elsewhere Inc (elsewhere.com)", newest), post("Acme Steel (acme.kz)", ago(days=40))]))
+    r = await scheduler.run_source(s.id)
+    s = await _reload(db, s)
+    assert r.ok and r.items == 1 and s.status == status
+    assert abs((s.newest_item_at - newest).total_seconds()) < 1
+
+
 # ---------------------------------------------------------------- sog'liq: stale_check
 def _health(config, *, newest_days=200, latency_ms=500, failures=0, **kw):
     now = datetime.now(UTC)
@@ -345,6 +481,8 @@ def test_connector_stale_check_flags():
     from app.services.connectors.rss import RssConnector
     from app.services.connectors.telegram_user import TelegramUserConnector
     assert TelegramUserConnector.stale_check is False and RssConnector.stale_check is True
+    # faqat mintaqa bo'yicha so'raladigan API'lar: lentaning umumiy yangiligi ko'rinmaydi, jimlik — nosozlik emas
+    assert CONNECTORS["ransomware_live_pro"].stale_check is False and CONNECTORS["cloudflare_radar"].stale_check is False
 
 
 def test_quiet_telegram_chat_is_ok():
@@ -676,3 +814,34 @@ async def test_migration_0030_marks_disabled_sources(db):
     assert (got["Off but degraded"].status, got["Off but degraded"].down_since) == ("disabled", None)
     assert got["Off and blocked"].status == "blocked" and got["Off and blocked"].down_since is not None  # sabab
     assert got["Off, no key"].status == "auth_missing" and got["On and degraded"].status == "degraded"
+
+
+async def test_migration_0031_sets_thresholds_for_rarely_updated_feeds(db):
+    import importlib
+
+    from sqlalchemy import text
+
+    mig = importlib.import_module("migrations.versions.0031_slow_feed_thresholds")
+    rows = {s.name: s for s in (await db.scalars(select(Source).where(Source.name.in_(mig.THRESHOLDS)))).all()}
+    assert set(rows) == set(mig.THRESHOLDS)  # nomlar seed'dagi manbalarga mos
+    now = datetime.now(UTC)
+    for name, days in mig.THRESHOLDS.items():
+        assert rows[name].config["stale_after_days"] == days and rows[name].config["url"]  # qolgan sozlama joyida
+        # o'lchangan eng uzun tanaffuslar (66 / 301 kun) — sog'lom; chegaradan oshsa — baribir "degraded"
+        gap = {"Bitdefender Labs": 66, "KG-CERT (KCOKB)": 301}[name]
+        for newest, status in ((gap, "ok"), (days + 1, "degraded")):
+            assert scheduler._health_after_success(rows[name], 500, now - timedelta(days=newest), now, 0) == status
+
+    # admin o'zi qo'ygan qiymatga na upgrade, na downgrade tegadi
+    s = rows["Bitdefender Labs"]
+    s.config = {**s.config, "stale_after_days": 45}
+    await db.commit()
+    for sql in (mig.SET_SQL, mig.UNSET_SQL):
+        await db.execute(text(sql), {"name": s.name, "days": 90})
+        await db.commit()
+        assert (await _reload(db, s)).config["stale_after_days"] == 45
+    s.config = {**s.config, "stale_after_days": 90}
+    await db.commit()
+    await db.execute(text(mig.UNSET_SQL), {"name": s.name, "days": 90})
+    await db.commit()
+    assert "stale_after_days" not in (await _reload(db, s)).config

@@ -6,6 +6,7 @@ Yangi tur = bitta yangi fayl `app/services/connectors/<kind>.py` (+ `__init__.py
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -51,6 +52,14 @@ class FetchResult:
     not_modified: bool = False
     state: dict[str, Any] | None = None  # yangilangan kursor holati (None → o'zgarmaydi)
     note: str | None = None  # admin uchun qisqa izoh (masalan "PRO API o'rniga v2 ishlatildi")
+    # Lentaning eng yangi elementi — ulagich o'zi mintaqa bo'yicha filtrlasa, filtrdan OLDIN (None → `items` dan).
+    # Usiz "14 kundan beri Markaziy Osiyo qurboni yo'q" lentaning o'zi eskirgandek ko'rinardi (RansomLook, OTX)
+    newest: datetime | None = None
+
+
+def newest_of(dates: Iterable[datetime | None]) -> datetime | None:
+    """Eng yangi sana (sanasiz elementlar o'tkaziladi) — `FetchResult.newest` uchun."""
+    return max((d for d in dates if d), default=None)
 
 
 # ---------------------------------------------------------------- xatolar → manba holati
@@ -132,7 +141,8 @@ class Connector:
     uses_tor: ClassVar[bool] = False
     # Bitta yig'ish shundan uzoq davom etsa "degraded" (None — umumiy SLOW_MS; Tor manbalari tabiatan sekin)
     slow_ms: ClassVar[int | None] = None
-    # Eng yangi element STALE_DAYS dan eski bo'lsa "degraded" (False — jim manba nosozlik emas, masalan Telegram chat)
+    # Eng yangi element STALE_DAYS dan eski bo'lsa "degraded" (False — jim manba nosozlik emas: Telegram chat yoki
+    # faqat mintaqa bo'yicha so'raladigan API; butun lentani ko'radigan ulagich o'rniga `FetchResult.newest` beradi)
     stale_check: ClassVar[bool] = True
 
     def validate_config(self, config: dict[str, Any]) -> None:

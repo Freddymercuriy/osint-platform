@@ -35,6 +35,7 @@ class CloudflareRadarConnector(Connector):
     key = "required"
     default_key_env = "CLOUDFLARE_API_TOKEN"
     config_fields = ("countries",)
+    stale_check = False  # faqat shu davlatlar so'raladi: haftalab uzilish bo'lmasligi — nosozlik emas
 
     async def fetch(self, ctx: FetchContext) -> FetchResult:
         if not ctx.api_key:

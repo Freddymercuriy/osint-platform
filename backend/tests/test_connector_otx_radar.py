@@ -9,6 +9,7 @@ Fixture'lar kalitsiz olinmagan — hujjat/SDK shaklida qo'lda tuzilgan:
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -66,6 +67,17 @@ async def test_otx_uses_saved_cursor_and_dry_run_ignores_it():
     res = await otx.OtxPulsesConnector().fetch(
         _ctx("otx_pulses", _otx_handler(seen), state={"modified_since": "2026-11-09T00:00:00"}, dry_run=True))
     assert seen[0].url.params["modified_since"] != "2026-11-09T00:00:00" and res.state is None
+
+
+async def test_otx_newest_comes_from_all_pulses_and_the_cursor():
+    res = await otx.OtxPulsesConnector().fetch(_ctx("otx_pulses", _otx_handler([])))
+    assert res.newest == datetime(2026, 11, 11, 7, tzinfo=UTC)  # barcha pulse'lar, filtrdan oldin
+    # yangi pulse yo'q — oxirgi ko'rilgani (kursor); birinchi yig'ishda kursor ham yo'q — noma'lum
+    empty = lambda req: httpx.Response(200, json={"results": [], "next": None})  # noqa: E731
+    res = await otx.OtxPulsesConnector().fetch(
+        _ctx("otx_pulses", empty, state={"modified_since": "2026-12-26T18:04:16.467000"}))
+    assert res.items == [] and res.newest == datetime(2026, 12, 26, 18, 4, 16, 467000, tzinfo=UTC)
+    assert (await otx.OtxPulsesConnector().fetch(_ctx("otx_pulses", empty))).newest is None
 
 
 async def test_otx_page_cap():

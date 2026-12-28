@@ -8,8 +8,11 @@ PRO API (kalit bilan) — Bosqich 3. `.onion` havolalar berilmaydi.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
-from app.services.connectors.base import Connector, ConnectorError, FetchContext, FetchResult, RawItem, register
+from app.services.connectors.base import (
+    Connector, ConnectorError, FetchContext, FetchResult, RawItem, newest_of, register,
+)
 from app.services.events.filters import _clean, _parse_iso
 
 CA_CODES = ("UZ", "KZ", "KG", "TJ", "TM")
@@ -38,6 +41,10 @@ def victim_item(*, victim: str, group: str, country: str, domain: str, activity:
         dedup_key=victim_key(victim, domain),
         lang="en",
     )
+
+
+def _discovered(v: dict) -> datetime | None:
+    return _parse_iso(v.get("discovered") or v.get("attackdate"))
 
 
 def public_link(url: str, group: str) -> str:
@@ -75,7 +82,7 @@ class RansomwareLiveConnector(Connector):
             items.append(victim_item(
                 victim=(v.get("victim") or v.get("post_title") or "Noma'lum").strip(), group=group,
                 country=country, domain=domain, activity=activity, description=v.get("description") or "",
-                discovered=_parse_iso(v.get("discovered") or v.get("attackdate")),
+                discovered=_discovered(v),
                 link=public_link(v.get("url") or "", group), source="ransomware.live",
             ))
-        return FetchResult(items, resp.status_code)
+        return FetchResult(items, resp.status_code, newest=newest_of(_discovered(v) for v in data))
