@@ -147,7 +147,8 @@ async def test_threat_intel_sources_seeded(db):
                  "KG-CERT (KCOKB)", "Google News: KZ-CERT / STS"):
         assert rows[name].enabled and rows[name].status == "never_run", name
     assert rows["NVD critical CVEs"].status == "disabled" and not rows["NVD critical CVEs"].enabled
-    assert rows["Kazakhstan STS (sts.kz)"].status == "blocked" and not rows["Kazakhstan STS (sts.kz)"].enabled
+    for name in ("Kazakhstan STS (sts.kz)", "KZ-CERT (kz-cert.kz)"):  # 0032 gacha "blocked" edi
+        assert rows[name].enabled and rows[name].status == "never_run", name
     assert rows["CISA KEV"].scope == "global"
     hibp_rss = rows["Have I Been Pwned"]
     assert not hibp_rss.enabled and hibp_rss.status == "disabled"

@@ -11,6 +11,7 @@ config:
   summary     — qisqa matn selektori (ixtiyoriy)
 
 Faqat sahifa bilan bir saytdagi (host yoki uning subdomeni) http(s) havolalar olinadi.
+Bitta ham yozuv topilmasa — xato (captcha sahifasi — `SourceBlocked`), jim "ok" emas.
 """
 
 from __future__ import annotations
@@ -25,12 +26,15 @@ from bs4 import BeautifulSoup
 from app.services.connectors.base import (
     ConfigError,
     Connector,
+    ConnectorError,
     FetchContext,
     FetchResult,
     RawItem,
+    SourceBlocked,
     SourceView,
     register,
 )
+from app.services.connectors.http import looks_like_challenge
 
 MAX_ITEMS = 100
 
@@ -175,4 +179,10 @@ class HtmlListConnector(Connector):
         # Redirect'dan keyin yakuniy URL — nisbiy havollar uchun asos
         page_url = str(resp.url) if getattr(resp, "url", None) else cfg["url"]
         items = await asyncio.to_thread(parse_list, resp.content, page_url, cfg)
+        if not items:
+            # `expect_html` 200 li captcha sahifasini xato demaydi (oddiy sahifada ham captcha skripti bo'ladi)
+            if looks_like_challenge(resp):
+                raise SourceBlocked("Manba blokladi: challenge/CAPTCHA sahifasi", http_status=resp.status_code)
+            raise ConnectorError("Sahifada bitta ham yozuv topilmadi — sayt tuzilishi o'zgargan bo'lishi mumkin "
+                                 "(config'dagi CSS selektorlarni tekshiring)", http_status=resp.status_code)
         return FetchResult(items, resp.status_code)

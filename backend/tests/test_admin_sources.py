@@ -149,7 +149,8 @@ async def test_collector_status(client, admin_headers):
     r = await client.get("/api/admin/collector", headers=admin_headers)
     body = r.json()
     assert r.status_code == 200 and body["sources_total"] == 80
-    assert body["by_status"]["auth_missing"] == 5 and body["by_status"]["blocked"] == 2
+    assert body["by_status"]["auth_missing"] == 5
+    assert "blocked" not in body["by_status"]  # sts.kz va KZ-CERT 0032 da yoqildi
 
 
 async def test_telegram_flood_wait_maps_to_rate_limited(monkeypatch):

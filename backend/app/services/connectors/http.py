@@ -60,6 +60,7 @@ _CHALLENGE_MARKERS = (
     "g-recaptcha", "h-captcha", "hcaptcha.com", "captcha-delivery", "ddos-guard", "please enable javascript and cookies",
     # JS proof-of-work tekshiruvi (`__js_p_` cookie, `get_jhash`) — MDH hostinglarida keng tarqalgan (kz.kursiv.media)
     "get_jhash(", "__js_p_",
+    "firewall captcha",  # sts.kz: qisqa vaqtda ko'p so'rovdan keyin
 )
 # Challenge sahifalari ko'pincha boshida katta base64 rasm (spinner) saqlaydi — belgilar 6 KB dan keyin qolmasin
 _DATA_URI = re.compile(r"data:[\w.+/-]+;base64,[\w+/=\s]+", re.IGNORECASE)
