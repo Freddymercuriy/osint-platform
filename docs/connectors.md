@@ -60,6 +60,10 @@ class MyConnector(Connector):
   filtrlasa** — `FetchResult.newest` da filtrdan oldingi eng yangi sanani bering (`newest_of(...)`), aks holda mintaqa
   jim bo'lganda sog'lom lenta "degraded" bo'ladi. API'dan faqat mintaqa so'ralsa (umumiy yangilik ko'rinmaydi) —
   `stale_check = False`. Kam yozadigan bitta sayt uchun — manba sozlamasida `config.stale_after_days`.
+- HTML ro'yxat sahifasidan bitta ham yozuv chiqmasa — xato bering (`looks_like_challenge(resp)` bo'lsa `SourceBlocked`,
+  aks holda `ConnectorError`): `expect_html=True` 200 li captcha sahifasini o'zi xato demaydi (`html_list`, `newsnow`).
+- O'zini to'g'ridan-to'g'ri o'qib bo'lmaydigan sayt — `google_news` (`site:example.com when:14d`). Google ba'zi yozuvlarga
+  maqola sarlavhasi o'rniga saytning umumiy nomini qo'ysa — `config.skip_titles` (aynan mos sarlavhalar ro'yxati).
 - `FetchResult.state` — kursor (masalan oxirgi ko'rilgan ID/sana); `None` — o'zgarmaydi. Keyingi chaqiruvda
   `ctx.source.state` da keladi. Birinchi chaqiruvda (`state` bo'sh) `backfill_days` oynasini oling.
 - `RawItem` maydonlari: `title`, `url` (faqat http/https — boshqasi tashlanadi), `summary` (qisqa, ≤ 600 belgi),

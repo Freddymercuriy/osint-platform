@@ -11,6 +11,28 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 
 ## ▶️ DAVOM ETISH UCHUN
 
+### "Blocked" manbalar: sts.kz va KZ-CERT ishga tushirildi (2026-12-28)
+- Egasi: *"blocked qilingan saytlarni ham to'g'irla"*. Bazada ikkita `blocked` manba bor edi — ikkalasi 2026-11-14 dan o'chiq:
+  - **sts.kz** — endi platformaning oddiy so'roviga ochiq (captcha chiqmadi). Eski selektorlar sanani topmasdi — to'g'rilandi:
+    `html_list`, 6 soatda bitta so'rov, 19 ta yozuv sana va matni bilan.
+  - **KZ-CERT** — 403 endi yo'q, lekin cert.gov.kz faqat JavaScript bilan to'ladi, lentasi va sitemap'i yo'q. Hujjatlanmagan ichki JSON
+    ishlatilmadi (spetsifikatsiya: faqat ochiq sahifa, lenta, rasmiy API) — `google_news`, `site:cert.gov.kz when:14d`.
+- Migratsiya **`0032_kz_official_sources`**: ikkala manba yoqiladi (faqat hali `blocked` + o'chiq bo'lsa; admin o'zgartirgan yozuvga
+  tegilmaydi), birinchi yig'ish — baseline. "Google News: KZ-CERT / STS" so'rovidagi noto'g'ri tashkilot nomi ham tuzatildi
+  ("Служба технической безопасности" → "Государственная техническая служба").
+- `html_list`: bitta ham yozuv topilmasa — xato. Ilgari 200 li captcha yoki o'zgargan sahifa jim "ok, 0 ta yozuv" bo'lardi; endi
+  captcha → `blocked`, tuzilma o'zgargan → `degraded`. `http.py` — "firewall captcha" belgisi.
+- `google_news`: `config.skip_titles` — Google maqola sarlavhasi o'rniga sayt nomini qo'ygan yozuvlar tashlanadi (KZ-CERT da
+  60 kunda ko'rilgan 14 tadan 9 tasi shunday edi, 22-dekabrdan keyingi 4 tasi — to'g'ri sarlavhali; qamrov to'liq emas). `-intitle:"…"` operatori Google News RSS'da ishlamaydi (0 natija).
+- Testlar: `test_kz_official_sources.py` (+10); 7 ta mutatsiya tutildi, nazorat nusxasi o'tdi. To'liq `pytest`: 711 ta — 710 o'tdi,
+  1 tasi (`test_collector_status`) eski `blocked == 2` holatini kutardi, moslandi va o'tdi. Yangi sozlamalar jonli saytlarda bazaga
+  yozmasdan sinaldi: sts.kz — 19 yozuv, KZ-CERT — 4 ta ogohlantirish (22–24-dekabr).
+- **Kutilmoqda:** `docker compose restart backend` — 0032 va yangi kod shunda kuchga kiradi (0032 jonli bazaga qo'lda qo'llanmagan:
+  eski kod `skip_titles` ni bilmaydi).
+- Google News orqali o'qiladigan saytlar bittadan so'rov bilan tekshirildi (2026-12-28): **o'z lentasi yana ochiq** — Daryo.uz, Kursiv.media
+  (KZ), BleepingComputer, The Cyber Express; **hali 403** — CyberNews, Turkmenportal. Hammasi `ok` ishlayapti, shuning uchun
+  ko'chirilmadi — egasi xohlasa, to'g'ridan-to'g'ri RSS'ga qaytarish mumkin (yana yopilib qolishi mumkin).
+
 ### "Degraded" manbalar: sabablari va tuzatish (2026-12-28)
 - Egasi: *"degraded dagi muammolarni to'g'irla"*. 11 ta "degraded" manba, uch xil sabab (`source_runs` bo'yicha o'lchandi):
   1. **Hostdagi DNS uzilishlari** (Gazeta.uz, Spot.uz, UZCERT, Xakep, SecurityLab ...): xatolarning 93% i soatning
@@ -1200,7 +1222,7 @@ bo'yicha, Markaziy Osiyo davlatlari uchun bo'lsin"*.
   | Cloudflare Radar (`cloudflare_radar`) | `CLOUDFLARE_API_TOKEN` | auth_missing | `radar/annotations/outages` davlat bo'yicha |
   | KG-CERT (`html_list`) | — | degraded (eng yangisi 2025-11) | RSS yo'q — server-rendered yangiliklar sahifasi, umumiy `html_list` ulagichi |
   | CERT.TJ (rss) | — | disabled | lentada faqat WordPress namunasi |
-  | sts.kz, kz-cert.kz | — | **blocked** | Firewall CAPTCHA / 403 — chetlab o'tilmaydi; "Google News: KZ-CERT / STS" ikkilamchi manbasi |
+  | sts.kz, kz-cert.kz | — | **blocked** (2026-12-28 dan yoqilgan — 0032) | Firewall CAPTCHA / 403 — chetlab o'tilmaydi; "Google News: KZ-CERT / STS" ikkilamchi manbasi |
 
   UZCERT — `default_countries: ["UZ"]`. cert.gov.kz — JS ilova, ochiq lenta yo'q; uning hujjatlanmagan ichki JSON
   endpoint'i ataylab ishlatilmadi. Turkmaniston — ochiq CERT sayti topilmadi (cert.gov.tm/cert.tm DNS yo'q).

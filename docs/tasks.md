@@ -116,6 +116,8 @@ Belgilar: ✅ bajarildi · 🔄 jarayonda · ⬜ kutilmoqda
 - ✅ Daryo.uz RSS yopildi (403, Cloudflare): UZ → rasmiy Telegram kanali (t.me/s/Daryo), RU → Google News; t.me/s sarlavhasi — birinchi qator (`0026`)
 - ✅ Yolg'on "degraded" holatlari: bitta o'tkinchi xato qayta tekshiriladi, tracker'lar butun lenta yangiligi bilan baholanadi,
   kam yozadigan saytlarga o'z chegarasi (`0031`) — 2026-12-28
+- ✅ Bloklangan sts.kz va KZ-CERT yoqildi (`0032`): sts.kz — sahifaning o'zi, KZ-CERT — Google News orqali; captcha va
+  bo'sh sahifa endi jim "ok" emas (2026-12-28)
 - ⬜ Telegram Global oqimini kuzatish: shovqinli kanallar (BugAlerts ~300/kun) — kerak bo'lsa admin'da o'chirish yoki regional'ga qaytarish
 - ⬜ Next 15 ga ko'chish (alohida ish)
 
