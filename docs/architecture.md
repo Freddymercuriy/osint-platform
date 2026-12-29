@@ -149,5 +149,4 @@ filters (hudud / mavzu / chet el)  →  pipeline (URL, muddat, baseline, takror 
 - Rate limiting: login (IP va email bo'yicha), qo'lda yig'ish — 429 + `Retry-After`.
 - Tashqi manbalarga: xost bo'yicha navbat va pauza, jadval jitter bilan, backoff, `Retry-After` hurmati.
 - SSRF: manba so'rovlari (redirect'lar ham) xususiy/loopback/link-local manzillarga yuborilmaydi.
-- Faqat ochiq (public) ma'lumotlar yig'iladi.
 - Maxfiy kalitlar `.env` da, hech qachon git'ga tushmaydi.

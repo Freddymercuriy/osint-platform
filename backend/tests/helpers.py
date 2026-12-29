@@ -48,3 +48,22 @@ def use_transport(monkeypatch, handler: Callable[[httpx.Request], httpx.Response
     monkeypatch.setattr(http, "RESOLVER", lambda host: ["127.0.0.1"] if host.startswith("internal") else ["93.184.216.34"])
     http.reset_gates()
     return seen
+
+
+def pf_challenge(counter: int = 3, *, cost: int = 20, prefix_bytes: int = 16) -> dict:
+    """`_pf_verify` ALTCHA challenge (PBKDF2/SHA-256) — yechimi aynan `counter`."""
+    import hashlib
+
+    nonce = bytes(range(16)).hex()
+    salt = bytes(range(16, 32)).hex()
+    key = hashlib.pbkdf2_hmac("sha256", bytes.fromhex(nonce) + counter.to_bytes(4, "big"),
+                              bytes.fromhex(salt), cost, dklen=32)
+    return {"parameters": {"algorithm": "PBKDF2/SHA-256", "cost": cost, "keyLength": 32, "nonce": nonce,
+                           "salt": salt, "keyPrefix": key[:prefix_bytes].hex(), "expiresAt": 1,
+                           "data": {"version": 1}},
+            "signature": "test-signature"}
+
+
+GATE_HTML = (b"<!DOCTYPE html><html><head><title>NightBazaar | Verify Humanity</title>"
+             b"<script type='module' src='/_pf_verify/static/entry.js'></script></head>"
+             b"<body><altcha-widget></altcha-widget></body></html>")

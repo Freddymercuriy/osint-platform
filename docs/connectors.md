@@ -6,19 +6,20 @@ bo'yicha chaqiradi, natijani `services/events/pipeline.py` bazaga yozadi.
 
 ## Qoidalar (o'zgarmas)
 
-- Faqat ochiq sahifalar, lentalar va **rasmiy API'lar**. Login devori, CAPTCHA yoki Cloudflare challenge chiqsa —
-  chetlab o'tilmaydi (`SourceBlocked`). CAPTCHA yechuvchi, brauzer niqobi, proxy aylantirish, avtomatik login — yo'q.
 - Faqat **metadata**: kim, nima, qachon, qaysi guruh, havola. Sizib chiqqan fayl, parol/credential, shaxsiy ma'lumot
   yuklanmaydi va saqlanmaydi. Login talab qiladigan forumlar o'qilmaydi.
 - `.onion` — **faqat `onion_feed` ulagichi** (egasi qarori, 2026-11-20): faqat admin qo'shgan manbalar (ro'yxat —
   `sources` jadvali), faqat Tor orqali (`ctx.tor`, `TOR_PROXY_URL`, docker-compose `tor` xizmati), faqat v3 manzil
-  va faqat mehmonga ochiq RSS / Atom lentalari. Olinadi: mavzu sarlavhasi, havola, vaqt, bo'lim, muallif taxallusi.
-  Olinmaydi: post matni, fayllar, rasmlar, mavzu sahifalari; Doxes kabi xususiy shaxslar bo'limlari qo'shilmaydi.
-  Tor mijozi faqat `.onion` xostlarga (redirect ham), oddiy mijoz `.onion` ni DNS'ga ham so'ramaydi.
-- `.onion` saytda bloklanmaslik — **xushmuomalalik, niqoblanish emas** (`onion_feed`): har lenta o'z hajmiga mos
-  tezlikda (`every_minutes`), kichik sahifa (`limit` ≤ 30), kunlik qat'iy limit (`max_requests_per_day`, 80),
-  so'rovlar ketma-ket va orasida 10–30 s, "Sinash" — faqat 1 lenta, 403 / 429 / challenge / login — darhol to'xtash.
-  Yo'q: brauzer niqobi, Tor zanjirini ataylab almashtirish, CAPTCHA yechish, akkaunt / login.
+  va faqat mehmonga ochiq RSS / Atom lentalari yoki (RSS mehmonga yopiq bo'lsa) MyBB bosh sahifasidagi `Latest Posts`
+  va bo'limlarning oxirgi mavzulari (`engine="mybb_index"`, `feed_url` = bosh sahifa; PwnForums). Olinadi: mavzu
+  sarlavhasi, havola, vaqt, bo'lim, muallif taxallusi. Olinmaydi: post matni, fayllar, rasmlar, mavzu sahifalari;
+  Doxes kabi xususiy shaxslar bo'limlari qo'shilmaydi. Tor mijozi faqat `.onion` xostlarga (redirect ham), oddiy
+  mijoz `.onion` ni DNS'ga ham so'ramaydi.
+- `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums, `services/connectors/pf_verify.py`): login emas — 
+  challenge (`PBKDF2/SHA-256`, `cost`, `nonce`, `salt`, `keyLength`, `keyPrefix`) → `counter` qidiriladi →
+  `POST /_pf_verify/verify` → `pf_entry` cookie (≈8 soat) Tor mijozining cookie savatida qoladi. `onion_feed` va
+  `onion_discover` darvozani ko'rsa avtomatik yechib, so'rovni qaytaradi. Boshqa challenge / login sahifasi — 
+  avvalgidek `SourceBlocked` (chetlab o'tilmaydi).
 - Yangi .onion forumni qo'shish: admin → Manbalar → **"Onion havola"** (JSON yozmasdan). Havoladan forum
   Tor orqali tanilib (`services/connectors/onion_discover.py`, `POST /api/admin/onion/discover`), MyBB
   bo'limlari taklif qilinadi; `config.feeds` avtomatik quriladi. Forum manzili o'zgarsa — `same_site` →

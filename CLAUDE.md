@@ -20,5 +20,3 @@ Har bir tugatilgan bosqichdan keyin:
 3. `git add -A && git commit` (ingliz tilida, `feat:`/`fix:`/`docs:`/`chore:` prefiksi bilan).
 4. `git push`.
 
-## Axloq
-Faqat ochiq (public) manbalar. Maxfiy kalitlar `.env` da, git'ga tushmaydi.

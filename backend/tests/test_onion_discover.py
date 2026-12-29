@@ -27,7 +27,7 @@ from app.services.connectors.onion_discover import (
 )
 from app.services.connectors.onion_feed import OnionFeedConnector, parse_feed
 from app.services.events import scheduler
-from tests.helpers import ago, use_transport
+from tests.helpers import GATE_HTML, ago, fixture_bytes, pf_challenge, use_transport
 
 
 def _onion(seed: str) -> str:
@@ -415,3 +415,61 @@ async def test_move_rejects(client, admin_headers, db):
     assert r.status_code == 422 and r.json()["code"] == "config_invalid"
     r = await client.post(url.format(999999), json={"url": OTHER}, headers=admin_headers)
     assert r.status_code == 404 and r.json()["code"] == "source_not_found"
+
+
+# ---------------------------------------------------------------- `_pf_verify` darvozasi + mybb_index
+BOARD_MESSAGE = (b"<!DOCTYPE html><html><head><title>NightBazaar</title></head><body>"
+                 b"<div class='board-message'>You are either not logged in or do not have permission to view this page.</div>"
+                 b"<div class='footer'>Powered By MyBB</div></body></html>")
+
+
+def _pf_site(ch: dict, index: bytes):
+    """PwnForums kabi: `_pf_verify` darvozasi → verify → MyBB mehmonga 403 → bosh sahifa."""
+
+    def handler(req):
+        path = req.url.raw_path.decode()
+        if path.startswith("/_pf_verify/challenge"):
+            return httpx.Response(200, json=ch)
+        if path == "/_pf_verify/verify":
+            return httpx.Response(200, json={"verified": True, "redirect": "/"},
+                                  headers={"set-cookie": "pf_entry=ok; Max-Age=28800; Path=/"})
+        if path.startswith("/" + MYBB_PAGE):
+            if "pf_entry=ok" not in req.headers.get("cookie", ""):
+                return httpx.Response(200, content=GATE_HTML, headers=HTML)  # darvoza
+            return httpx.Response(403, content=BOARD_MESSAGE, headers=HTML)  # mehmonga ruxsat yo'q
+        if path == "/":
+            if "pf_entry=ok" not in req.headers.get("cookie", ""):
+                return httpx.Response(200, content=GATE_HTML, headers=HTML)  # darvoza
+            return httpx.Response(200, content=index, headers=HTML)
+        return httpx.Response(404)
+
+    return handler
+
+
+async def test_discover_pf_gated_mybb_index(client, admin_headers, monkeypatch):
+    seen = use_transport(monkeypatch, _pf_site(pf_challenge(6), fixture_bytes("onion_index_mybb.html")))
+    r = await _discover(client, admin_headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["engine"] == "mybb_index" and body["feed_url"] == BASE and body["site"] == "NightBazaar"
+    assert body["samples"] == ["Alpha Dump 100 000 Records", "Gamma Source Leak", "Beta Sample Leak"]
+    assert body["sections"] == [] and body["name"] == "NightBazaar (Tor)"
+    # darvoza → challenge → verify → probe qaytarildi (403 MyBB) → bosh sahifa
+    assert _paths(seen) == [MYBB_PAGE, "_pf_verify/challenge?next=%2F", "_pf_verify/verify", MYBB_PAGE, ""]
+
+
+async def test_create_pf_index_source_and_collect(client, admin_headers, db, monkeypatch):
+    seen = use_transport(monkeypatch, _pf_site(pf_challenge(3), fixture_bytes("onion_index_mybb.html")))
+    r = await client.post("/api/admin/onion/sources", headers=admin_headers,
+                          json={"address": HOST, "name": "NightBazaar (Tor)", "site": "NightBazaar", "feed_url": BASE})
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    seen.clear()
+    got = await scheduler.run_source(sid)
+    assert got.ok and got.new == 4, got.error
+    assert _paths(seen) == ["", "_pf_verify/challenge?next=%2F", "_pf_verify/verify"] + [""]
+    rows = (await db.scalars(select(EventRecord))).all()
+    assert {e.title for e in rows} == {"Alpha Dump 100 000 Records", "Gamma Source Leak", "Beta Sample Leak",
+                                       "How to stay safe"}
+    assert all(e.channel == "forum" and e.source == "NightBazaar (Tor)" for e in rows)
+    assert all("dox" not in (e.summary or "").lower() for e in rows)

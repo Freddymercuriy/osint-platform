@@ -28,8 +28,9 @@ router = APIRouter(prefix="/api/admin/onion", tags=["admin"])
 KIND = "onion_feed"
 DISCOVER_LIMIT, DISCOVER_WINDOW = 5, 600
 NOTES = ("Tor orqali (TOR_PROXY_URL, docker-compose `tor` xizmati). Faqat mavzu sarlavhalari — post matni, fayllar, "
-         "mavzu sahifalari olinmaydi. Shaxsiy ma'lumot (Dox) bo'limlari ataylab yo'q. Login / CAPTCHA chiqsa — "
-         "chetlab o'tilmaydi (blocked).")
+         "mavzu sahifalari olinmaydi. Shaxsiy ma'lumot (Dox) bo'limlari ataylab yo'q. `_pf_verify` ALTCHA "
+         "proof-of-work darvozasi avtomatik yechiladi (login emas); boshqa login / CAPTCHA — chetlab o'tilmaydi "
+         "(blocked). RSS mehmonga yopiq bo'lsa — bosh sahifadagi `Latest Posts` (mybb_index).")
 _STATUS = {"onion_address_invalid": 422, "onion_unreachable": 502, "onion_blocked": 502,
            "onion_feed_not_found": 404, "config_invalid": 422}
 

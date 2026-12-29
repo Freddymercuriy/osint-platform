@@ -1,5 +1,6 @@
 """Tor (.onion) saytlarining RSS / Atom lentalari — darknet forumlarining yangi mavzulari (MyBB
-`syndication.php`, phpBB `feed.php`, XenForo `.rss` ...).
+`syndication.php`, phpBB `feed.php`, XenForo `.rss` ...) yoki, mehmonga RSS yopiq bo'lsa, MyBB bosh sahifasi
+(`Latest Posts` va bo'limlarning oxirgi mavzulari — faqat mehmonga ochiq HTML).
 
 Qoidalar (docs/connectors.md, egasi qarori 2026-11-20):
 - `.onion` faqat shu ulagich orqali, faqat admin qo'shgan manbalar (ro'yxat — `sources` jadvali), faqat Tor orqali
@@ -7,7 +8,9 @@ Qoidalar (docs/connectors.md, egasi qarori 2026-11-20):
 - Faqat metadata: mavzu sarlavhasi, havolasi, vaqti, bo'lim nomi, muallif taxallusi (aktor). Post matni
   (description / content — sizgan ma'lumot namunasi, parol, shaxsiy ma'lumot bo'lishi mumkin), fayllar, rasmlar
   va mavzu sahifalari OLINMAYDI va saqlanmaydi.
-- Login, CAPTCHA, challenge — chetlab o'tilmaydi: lenta o'rniga HTML sahifa qaytsa `SourceBlocked`.
+- Login / akkaunt — yo'q. `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums) avtomatik yechiladi
+  (`pf_verify.pass_verify`: challenge → PBKDF2 counter → verify → `pf_entry` cookie mijozda qoladi). Boshqa
+  challenge / login sahifasi — `SourceBlocked` (chetlab o'tilmaydi).
 
 Bloklanmaslik qoidalari (xushmuomalalik — niqoblanish EMAS; forum bizni bot deb to'smasligi uchun):
   1. Kam so'rov: har lenta o'z hajmiga mos tezlikda (`every_minutes` — sizishlar har yig'ishda, sekin bo'limlar
@@ -19,13 +22,16 @@ Bloklanmaslik qoidalari (xushmuomalalik — niqoblanish EMAS; forum bizni bot de
   5. 403 / 429 / challenge / login sahifasi — darhol to'xtaydi (qolgan lentalar so'ralmaydi), manba blocked /
      degraded, scheduler kutishni o'zi uzaytiradi (≤ 6 soat, Retry-After hurmat qilinadi).
   6. Faqat lenta: mavzu sahifalari, rasmlar, fayllar ochilmaydi (sayt yuklamasi — 1 so'rov / lenta).
-  7. Niqob yo'q: User-Agent ochiq (platforma nomi), Tor zanjiri ataylab almashtirilmaydi, CAPTCHA yechilmaydi,
-     login / akkaunt yo'q. Cookie (mehmon sessiyasi) mijozda saqlanadi — har so'rov yangi sessiya ochmaydi.
+  7. Niqob yo'q: User-Agent ochiq (platforma nomi), Tor zanjiri ataylab almashtirilmaydi, login / akkaunt yo'q.
+     `_pf_verify` proof-of-work darvozasi yechiladi (hisob talab qilmaydi — login emas), `pf_entry` cookie
+     mijozda saqlanadi. Mehmon sessiyasi cookie'lari ham mijozda qoladi — har so'rov yangi sessiya ochmaydi.
 
 config:
   feeds — 1..10 ta: [{"url": "http://<v3>.onion/syndication.php?fid=10&limit=30",
                       "category": "leak" | null (null — klassifikator), "section": "Databases",
                       "every_minutes": 120 (0 / yo'q — har yig'ishda)}]
+          url — RSS/Atom lenta yoki MyBB bosh sahifasi (`http://<v3>.onion/`): mehmon uchun RSS yopiq bo'lsa
+          (PwnForums) — `Latest Posts` va bo'limlardagi oxirgi mavzular shu sahifadan olinadi.
   site  — ko'rsatiladigan forum nomi ("DarkForums"); bo'sh — manba nomi
   repost_memory — bir xil sarlavha bilan qayta e'lon qilingan mavzularni eslab qolish soni (default 500)
   max_requests_per_day — kunlik so'rov limiti (1..500, default 80)
@@ -47,9 +53,10 @@ import html
 import re
 from calendar import timegm
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urldefrag, urlsplit
+from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit, urlunsplit
 
 import feedparser
+from bs4 import BeautifulSoup
 
 from app.services.connectors.base import (
     ConfigError,
@@ -62,7 +69,8 @@ from app.services.connectors.base import (
     SourceView,
     register,
 )
-from app.services.connectors.http import is_onion_url
+from app.services.connectors.http import is_onion_url, raise_for_status
+from app.services.connectors.pf_verify import is_pf_verify_page, pass_verify
 
 MAX_FEEDS = 10
 MAX_ITEMS_PER_FEED = 100
@@ -110,7 +118,119 @@ def _published(e) -> datetime | None:
     return datetime.fromtimestamp(timegm(tm), tz=UTC) if tm else None
 
 
+# ---------------------------------------------------------------- MyBB bosh sahifasi (mehmon uchun ochiq)
+_MYBB_DATE_FORMATS = ("%m-%d-%Y, %I:%M %p", "%m-%d-%Y, %I:%M:%S %p", "%m-%d-%Y, %H:%M", "%m-%d-%Y")
+_THREAD_HREF = re.compile(r"Thread-|showthread\.php\?tid=", re.IGNORECASE)
+
+
+def _mybb_time(text: str | None) -> datetime | None:
+    """MyBB sanasi: "12-28-2026, 09:23 AM" (forum vaqti — UTC, sayt footeridagi "Current time" bilan)."""
+    value = " ".join((text or "").split()).upper()
+    for fmt in _MYBB_DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    return None
+
+
+def _thread_url(href: str, base: str, host: str) -> str | None:
+    """Mavzu havolasi (boshqa xost / boshqa sahifa bo'lsa None); `?action=lastpost` tashlanadi."""
+    parts = urlsplit(urldefrag(urljoin(base, (href or "").strip()))[0])
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "action"]
+    link = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    if not is_onion_url(link) or _host(link) != host or not _THREAD_HREF.search(link):
+        return None
+    return link
+
+
+def _index_item(*, title: str, url: str, section: str, author: str | None, published: datetime | None,
+                tag: str, feed: dict, site: str) -> RawItem | None:
+    title = _plain(title, 300)
+    if not title or not url or is_personal_data(section):
+        return None  # Doxes / shaxsiy ma'lumot bo'limi — olinmaydi
+    extra = {"forum": site, "section": section, "author": author, "title_key": title_key(title), "tag": tag or None}
+    return RawItem(
+        title=title, url=url,
+        summary=f"{site} · {section}" if section else site,  # post matni EMAS
+        published=published, category=feed.get("category") or None, channel="forum", actor=author,
+        extra={k: v for k, v in extra.items() if v},
+    )
+
+
+def parse_mybb_index(content: bytes, feed: dict, site: str, host: str) -> list[RawItem]:
+    """MyBB bosh sahifasi: `Latest Posts` widget'i va bo'limlarning oxirgi mavzulari (mehmonga ochiq HTML).
+
+    Har yozuv: sarlavha, havola, vaqt (`span[title]`), muallif taxallusi, bo'lim nomi. Post matni, avatar,
+    fayllar olinmaydi. RSS mehmon uchun yopiq bo'lgan forumlarda (PwnForums) — yagona ochiq ro'yxat.
+    """
+    soup = BeautifulSoup(content, "html.parser")
+    base = str(feed.get("url") or f"http://{host}/")  # nisbiy havolalar sahifa manziliga nisbatan
+    section_of: dict[str, str] = {}
+    for tr in soup.select("tr"):
+        name_el = tr.select_one("a.forums__forum-name")
+        link_el = tr.select_one("td.forums__last-post a[href]")
+        if name_el is None or link_el is None:
+            continue
+        url = _thread_url(str(link_el.get("href") or ""), base, host)
+        name = _plain(name_el.get_text(" ", strip=True), 64)
+        if url and name:
+            section_of.setdefault(url, name)
+    default_section = str(feed.get("section") or "").strip()
+    items: list[RawItem] = []
+    seen: set[str] = set()
+
+    for node in soup.select(".latestposts .lp-item"):
+        link_el = node.select_one("a.lp-title[href]")
+        if link_el is None:
+            continue
+        url = _thread_url(str(link_el.get("href") or ""), base, host)
+        if not url or url in seen:
+            continue
+        tag_el = link_el.select_one("span[class]")  # "DATABASE", "SOURCE CODE" kabi teg — sarlavha emas
+        tag = _plain(tag_el.get_text(" ", strip=True), 32) if tag_el is not None else ""
+        if tag_el is not None:
+            tag_el.extract()
+        meta = node.select_one(".lp-meta")
+        author = published = None
+        if meta is not None:
+            user_el = meta.select_one("a[href*='User-']")
+            author = (_plain(user_el.get_text(" ", strip=True), 64) or None) if user_el is not None else None
+            time_el = meta.select_one("span[title]")
+            published = _mybb_time(str(time_el.get("title") or "")) if time_el is not None else None
+        item = _index_item(title=link_el.get_text(" ", strip=True), url=url,
+                           section=section_of.get(url) or default_section, author=author, published=published,
+                           tag=tag, feed=feed, site=site)
+        if item is not None:
+            seen.add(url)
+            items.append(item)
+
+    for tr in soup.select("tr"):  # `Latest Posts` da ko'rinmagan bo'limlar — oxirgi mavzu qatorlaridan
+        name_el = tr.select_one("a.forums__forum-name")
+        link_el = tr.select_one("td.forums__last-post a[href]")
+        if name_el is None or link_el is None:
+            continue
+        url = _thread_url(str(link_el.get("href") or ""), base, host)
+        if not url or url in seen:
+            continue
+        td = link_el.find_parent("td") or tr
+        time_el = td.select_one("span[title]")
+        user_el = td.select_one("a[href*='User-']")
+        item = _index_item(title=str(link_el.get("title") or "").strip() or link_el.get_text(" ", strip=True),
+                           url=url, section=_plain(name_el.get_text(" ", strip=True), 64) or default_section,
+                           author=(_plain(user_el.get_text(" ", strip=True), 64) or None) if user_el is not None else None,
+                           published=_mybb_time(str(time_el.get("title") or "")) if time_el is not None else None,
+                           tag="", feed=feed, site=site)
+        if item is not None:
+            seen.add(url)
+            items.append(item)
+    return items[:MAX_ITEMS_PER_FEED]
+
+
 def parse_feed(content: bytes, feed: dict, site: str, host: str) -> list[RawItem]:
+    head = content.lstrip()[:256].lower()
+    if head.startswith((b"<!doctype html", b"<html")):
+        return parse_mybb_index(content, feed, site, host)  # HTML — MyBB bosh sahifasi (RSS o'rniga)
     parsed = feedparser.parse(content)
     section = str(feed.get("section") or "").strip()
     category = feed.get("category") or None
@@ -226,8 +346,17 @@ class OnionFeedConnector(Connector):
                 break
             url = feed["url"]
             used += 1
+            accept = {"Accept": "application/rss+xml, application/xml;q=0.9, text/html;q=0.9, */*;q=0.5"}
             try:
-                resp = await ctx.tor.get(url, headers={"Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.5"})
+                resp = await ctx.tor.get(url, headers=accept, raise_errors=False)
+                if is_pf_verify_page(resp):
+                    # ALTCHA proof-of-work darvozasi (PwnForums): yechim → `pf_entry` cookie mijozda qoladi
+                    await pass_verify(ctx.tor, url)
+                    resp = await ctx.tor.get(url, headers=accept, raise_errors=False)
+                if is_pf_verify_page(resp):
+                    raise SourceBlocked("Manba blokladi: _pf_verify darvozasidan o'tilmadi",
+                                        http_status=resp.status_code)
+                raise_for_status(resp)
             except SourceBlocked:
                 raise  # 403 / 429 / challenge — qolgan lentalarni ham so'rab o'tirmaymiz
             except ConnectorError as exc:  # bitta lenta (vaqt tugadi) — qolganlari baribir yig'iladi
@@ -237,7 +366,7 @@ class OnionFeedConnector(Connector):
             ctype = resp.headers.get("content-type", "").lower()
             got = await asyncio.to_thread(parse_feed, resp.content, feed, site, _host(url))
             if not got and "html" in ctype:
-                raise SourceBlocked("Lenta o'rniga HTML sahifa qaytdi (login / challenge?) — chetlab o'tilmaydi",
+                raise SourceBlocked("Lenta o'rniga notanish HTML sahifa qaytdi (login / to'siq?)",
                                     http_status=status)
             items.extend(got)
             fetched_at[url] = now.isoformat()

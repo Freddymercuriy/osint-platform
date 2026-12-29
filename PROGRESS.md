@@ -11,6 +11,29 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 
 ## ▶️ DAVOM ETISH UCHUN
 
+### PwnForums: `_pf_verify` ALTCHA darvozasi yechiladi + `mybb_index` (2026-12-28)
+- Egasi PwnForums onion manzilini (`pwnfrm…onion`) qo'shishni so'radi: sayt mehmonga `Verify Humanity` ALTCHA v2
+  proof-of-work darvozasini (`/_pf_verify/…`) ko'rsatadi, RSS (`misc.php?action=syndication`) esa mehmon uchun 403.
+- Yangi `services/connectors/pf_verify.py`: darvoza sahifasini taniydi (`is_pf_verify_page`) va yechadi — challenge
+  (`PBKDF2/SHA-256`, cost 5000, nonce, salt, keyLength 32, keyPrefix 16 b) → `counter` (nonce + uint32_be) parallel
+  qidiriladi (ThreadPool, hashlib GIL'siz) → `POST /_pf_verify/verify` → `pf_entry` cookie (Max-Age 28800) Tor
+  mijozining cookie savatida qoladi. Login / akkaunt yo'q. 429 → `RateLimited`, boshqa xato → `ConnectorError`/blocked.
+- `http.py`: `_CHALLENGE_MARKERS` ga `_pf_verify/`, `altcha-widget` (boshqa ulagichlar uchun — to'siq).
+- `onion_feed`: darvoza chiqsa `pass_verify` → so'rov qaytariladi (cookie bilan); lenta o'rniga MyBB bosh sahifasi
+  bo'lsa `parse_mybb_index` — `Latest Posts` (`.latestposts .lp-item`) + `td.forums__last-post` qatorlari: sarlavha,
+  havola (`?action=lastpost` tashlanadi), `span[title]` sanasi (UTC), muallif, bo'lim nomi (`a.forums__forum-name`),
+  teg (`span[class]` — "DATABASE" kabi). Doxes bo'limi va boshqa xost havolalari olinmaydi.
+- `onion_discover`: darvoza chiqsa yechib probe qaytariladi; MyBB 403 "Board Message" (mehmonga ruxsat yo'q) —
+  `onion_blocked` emas → bosh sahifa tekshiriladi → `Discovery(engine="mybb_index", feed_url=base, samples=3)`.
+  Admin "Onion havola" dialogi `feed_url` orqali manba qo'shadi (UI o'zgarmadi). `admin_onion.NOTES` yangilandi.
+- Jonli: discover 85 s → `mybb_index`, "PwnForums"; manba **id=124 "PwnForums (Tor)"** yaratildi (`feed_url` = bosh sahifa,
+  `site=PwnForums`) → scheduler 1-yugurish: `ok`, 62 yozuv (62 yangi), 2-yugurish: 3 yangi (o'sha paytda chiqqan
+  mavzular), `pf_entry` cookie qayta ishlatildi (darvoza qayta yechilmadi). Doxes yozuvi yo'q.
+- Testlar: `test_pf_verify.py` (9) + `test_connector_onion_feed.py` (+3, `onion_index_mybb.html` fixture) +
+  `test_onion_discover.py` (+2). To'liq `pytest` — hammasi o'tdi.
+- Eslatma: mehmonga faqat bosh sahifa ochiq (mavzu sahifalari 403) — post matni olinmaydi, faqat sarlavha/bo'lim/
+  muallif/vaqt; `interval_seconds` (3600) va `max_requests_per_day` (80) o'zgartirilishi mumkin.
+
 ### Onion havolani oson qo'shish (2026-12-28)
 - Egasi yangi .onion havola berdi va *"onion linklarni ham qo'shishni osonroq qilib qo'y"* dedi. Berilgan manzil
   (`darkfox…onion`) tekshirildi — jonli bazadagi "DarkForums (Tor)" manbasining **aynan o'sha manzili** (`0024`), shuning

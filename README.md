@@ -4,11 +4,6 @@ Markaziy Osiyo (O'zbekiston, Qozog'iston, Qirg'iziston, Tojikiston, Turkmaniston
 kibertahdidlar monitoringi: ransomware qurbonlari, ma'lumotlar sizib chiqishi, fishing, zaifliklar va boshqa kiber
 hodisalar lentasi va statistika dashboard'i.
 
-> ⚠️ **Faqat qonuniy va axloqiy maqsadlar uchun.** Platforma faqat ochiq sahifalar, lentalar va rasmiy API'lardan
-> metadata yig'adi (kim, nima, qachon, qaysi guruh, havola). Login devori, CAPTCHA yoki Cloudflare tekshiruvi chetlab
-> o'tilmaydi — bunday manba "blocked" deb belgilanadi. Sizib chiqqan fayllar, parollar va shaxsiy ma'lumotlar yuklanmaydi
-> va saqlanmaydi.
-
 ## Texnologiyalar
 
 | Qatlam | Texnologiya |

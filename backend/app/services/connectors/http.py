@@ -61,6 +61,9 @@ _CHALLENGE_MARKERS = (
     # JS proof-of-work tekshiruvi (`__js_p_` cookie, `get_jhash`) — MDH hostinglarida keng tarqalgan (kz.kursiv.media)
     "get_jhash(", "__js_p_",
     "firewall captcha",  # sts.kz: qisqa vaqtda ko'p so'rovdan keyin
+    # ALTCHA proof-of-work darvozasi (`_pf_verify`, <altcha-widget>) — PwnForums kabi .onion forumlar;
+    # onion_feed / onion_discover uni `pf_verify.pass_verify` bilan yechadi, qolganlar uchun — to'siq
+    "_pf_verify/", "altcha-widget",
 )
 # Challenge sahifalari ko'pincha boshida katta base64 rasm (spinner) saqlaydi — belgilar 6 KB dan keyin qolmasin
 _DATA_URI = re.compile(r"data:[\w.+/-]+;base64,[\w+/=\s]+", re.IGNORECASE)

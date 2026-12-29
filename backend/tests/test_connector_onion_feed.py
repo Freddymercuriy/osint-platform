@@ -6,6 +6,8 @@ javobdan); sarlavha, muallif, manzil va post matni o'ylab topilgan (haqiqiy foru
 
 from __future__ import annotations
 
+import base64
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
@@ -29,7 +31,7 @@ from app.services.connectors.http import BlockedAddress, HttpFetcher, assert_pub
 from app.services.connectors import onion_feed
 from app.services.connectors.onion_feed import OnionFeedConnector, title_key
 from app.services.events import scheduler
-from tests.helpers import ago, fixture_bytes, use_transport
+from tests.helpers import GATE_HTML, ago, fixture_bytes, pf_challenge, use_transport
 
 HOST = "a" * 50 + "bcdefg" + ".onion"  # fixture'dagi (o'ylab topilgan) v3 manzil
 FEED = f"http://{HOST}/syndication.php?fid=10&limit=50"
@@ -340,3 +342,76 @@ async def test_seeded_darkforums_source(db, monkeypatch):
     assert await db.scalar(select(func.count(EventRecord.id))) == 3
     await db.refresh(s)
     assert s.state["budget"]["count"] == 6 and len(s.state["fetched_at"]) == 5
+
+
+# ---------------------------------------------------------------- MyBB bosh sahifasi (mehmonga ochiq HTML)
+INDEX = f"http://{HOST}/"
+INDEX_CFG = {"site": "NightBazaar", "feeds": [{"url": INDEX, "category": "leak", "every_minutes": 0}]}
+INDEX_HTML = {"content-type": "text/html; charset=UTF-8"}
+
+
+async def test_mybb_index_feed_parses_latest_posts():
+    ctx = _ctx(lambda r: httpx.Response(200, content=fixture_bytes("onion_index_mybb.html"), headers=INDEX_HTML),
+               config=INDEX_CFG)
+    res = await OnionFeedConnector().fetch(ctx)
+    assert res.http_status == 200
+    assert [i.title for i in res.items] == [
+        "Alpha Dump 100 000 Records", "Gamma Source Leak", "Beta Sample Leak", "How to stay safe",
+    ]
+    first = res.items[0]
+    assert first.url == f"http://{HOST}/Thread-Alpha-Dump-100-000-Records"  # ?action=lastpost tashlandi
+    assert first.published.isoformat() == "2026-12-28T09:23:00+00:00"
+    assert first.actor == "Tester" and first.channel == "forum" and first.category == "leak"
+    assert first.extra["section"] == "Databases" and first.extra["tag"] == "DATABASE"
+    assert first.summary == "NightBazaar · Databases"  # post matni EMAS
+    gamma = res.items[1]
+    assert gamma.extra["tag"] == "Leaks Contributors" and "section" not in gamma.extra  # bo'limi noma'lum
+    assert gamma.summary == "NightBazaar"
+    beta = res.items[2]
+    assert beta.extra["section"] == "Leaks" and "tag" not in beta.extra
+    safe = res.items[3]  # `Latest Posts` da yo'q — oxirgi mavzu qatoridan
+    assert safe.extra["section"] == "Tutorials" and safe.actor == "Mod"
+    assert safe.url == f"http://{HOST}/Thread-How-to-stay-safe"
+    # Doxes bo'limi va boshqa xostga havola olinmadi
+    assert all("dox" not in (i.extra.get("section") or "").lower() for i in res.items)
+    assert all("example.com" not in i.url for i in res.items)
+
+
+async def test_pf_verify_gate_is_solved_then_index_parsed():
+    ch = pf_challenge(4)
+    calls: list[str] = []
+    index = fixture_bytes("onion_index_mybb.html")
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(f"{req.method} {req.url.path}")
+        if req.url.path == "/_pf_verify/challenge":
+            return httpx.Response(200, json=ch)
+        if req.url.path == "/_pf_verify/verify":
+            data = json.loads(base64.b64decode(json.loads(req.content)["payload"]))
+            assert data["solution"]["counter"] == 4
+            return httpx.Response(200, json={"verified": True, "redirect": "/"},
+                                  headers={"set-cookie": "pf_entry=ok; Max-Age=28800; Path=/"})
+        if req.url.path == "/":
+            if "pf_entry=ok" in req.headers.get("cookie", ""):
+                return httpx.Response(200, content=index, headers=INDEX_HTML)  # cookie bilan — sahifa ochildi
+            return httpx.Response(200, content=GATE_HTML, headers=INDEX_HTML)
+        return httpx.Response(404)
+
+    res = await OnionFeedConnector().fetch(_ctx(handler, config=INDEX_CFG))
+    assert calls == ["GET /", "GET /_pf_verify/challenge", "POST /_pf_verify/verify", "GET /"]
+    assert res.http_status == 200 and len(res.items) == 4
+
+
+async def test_pf_verify_gate_not_passed_is_blocked():
+    ch = pf_challenge(1)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/_pf_verify/challenge":
+            return httpx.Response(200, json=ch)
+        if req.url.path == "/_pf_verify/verify":
+            return httpx.Response(200, json={"verified": True},
+                                  headers={"set-cookie": "pf_entry=x; Max-Age=28800; Path=/"})
+        return httpx.Response(200, content=GATE_HTML, headers=INDEX_HTML)  # darvoza yana qaytdi
+
+    with pytest.raises(SourceBlocked, match="_pf_verify"):
+        await OnionFeedConnector().fetch(_ctx(handler, config=INDEX_CFG))

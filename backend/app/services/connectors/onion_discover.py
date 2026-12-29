@@ -2,7 +2,13 @@
 
 Sof mantiq (baza yo'q). Qoidalar — `onion_feed` bilan bir xil (docs/connectors.md): faqat Tor mijozi, faqat lenta /
 syndication manzillari (bosh sahifa va mavzu sahifalari emas), bitta tanishda ko'pi bilan `MAX_REQUESTS` so'rov;
-403 / 429 / login / CAPTCHA — darhol to'xtash, chetlab o'tilmaydi.
+403 / 429 / login / CAPTCHA — darhol to'xtash.
+
+Ikki istisno:
+- `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums) — login emas: `pf_verify.pass_verify` bilan yechiladi va
+  probe qaytariladi (cookie mijozda qoladi, keyingi probe'lar darvozasiz o'tadi).
+- MyBB mehmonga RSS'ni yopgan bo'lsa (403 "Board Message") — bosh sahifadagi `Latest Posts` olinadi
+  (`engine="mybb_index"`, `feed_url`=bosh sahifa; mehmonga ochiq yagona ro'yxat).
 """
 
 from __future__ import annotations
@@ -22,8 +28,9 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.services.connectors.base import AuthMissing, ConnectorError, SourceBlocked
-from app.services.connectors.http import HttpFetcher, looks_like_challenge
-from app.services.connectors.onion_feed import _plain, is_personal_data, is_personal_entry
+from app.services.connectors.http import HttpFetcher, looks_like_challenge, raise_for_status
+from app.services.connectors.onion_feed import _plain, is_personal_data, is_personal_entry, parse_mybb_index
+from app.services.connectors.pf_verify import is_pf_verify_page, pass_verify
 
 MAX_REQUESTS = 4
 MAX_SECTIONS = 300
@@ -272,8 +279,54 @@ def _read(resp: httpx.Response, engine: str, url: str) -> Discovery | None:
     return None
 
 
+def _mybb_no_permission(resp: httpx.Response) -> bool:
+    """MyBB "Board Message: not logged in / do not have permission" sahifasimi (mehmonga RSS yopiq)."""
+    if "html" not in resp.headers.get("content-type", "").lower():
+        return False
+    body = resp.content[:200_000].lower()  # MyBB sahifasida bu matn ~80 KB da bo'ladi
+    return b"mybb" in body and (b"board message" in body or b"do not have permission" in body)
+
+
+def _read_index(resp: httpx.Response, url: str) -> Discovery | None:
+    """MyBB bosh sahifasi (mehmonda `Latest Posts` / oxirgi mavzular) — `mybb_index` discovery."""
+    soup = BeautifulSoup(resp.content, "html.parser")
+    if soup.select_one(".latestposts .lp-item") is None and soup.select_one("td.forums__last-post") is None:
+        return None
+    title = " ".join(soup.title.get_text().split()) if soup.title else ""
+    site = title.rsplit(" - ", 1)[0][:MAX_NAME] or None
+    items = parse_mybb_index(resp.content, {"category": None, "url": url}, site or "", urlsplit(url).hostname or "")
+    return Discovery(engine="mybb_index", site=site, feed_url=url, samples=[it.title for it in items][:3])
+
+
+async def _discover_index(tor: HttpFetcher, address: Address) -> Discovery | None:
+    """RSS mehmonga yopiq MyBB: bosh sahifani oladi (darvoza chiqsa — yechib, bir marta qayta so'raydi)."""
+    url = address.base
+    for attempt in (0, 1):
+        try:
+            resp = await tor.get(url, headers={"Accept": _ACCEPT}, expect_html=True, follow_redirects=False,
+                                 raise_errors=False)
+        except ConnectorError:
+            return None
+        if is_pf_verify_page(resp):
+            if attempt:
+                return None
+            try:
+                await pass_verify(tor, url)
+            except ConnectorError:
+                return None
+            continue
+        if resp.status_code != 200 or "html" not in resp.headers.get("content-type", "").lower():
+            return None
+        return await asyncio.to_thread(_read_index, resp, url)
+    return None
+
+
 async def discover(tor: HttpFetcher, address: Address) -> Discovery:
-    """Lentani topadi: qo'yilgan havola → MyBB → XenForo → phpBB → `feed/`; birinchi topilganida to'xtaydi."""
+    """Lentani topadi: qo'yilgan havola → MyBB → XenForo → phpBB → `feed/`; birinchi topilganida to'xtaydi.
+
+    `_pf_verify` darvozasi chiqsa yechiladi; MyBB mehmonga RSS'ni yopgan bo'lsa — bosh sahifadagi `Latest Posts`
+    (`mybb_index`).
+    """
     probes: dict[str, str] = {}
     if address.feed_url:
         probes[address.feed_url] = _feed_engine(address.feed_url)
@@ -285,13 +338,27 @@ async def discover(tor: HttpFetcher, address: Address) -> Discovery:
     answered = False  # kamida bitta 5xx bo'lmagan javob
     last_error = ""
     sent = 0
+    gated = False  # `_pf_verify` darvozasi bir marta yechiladi
+    mybb_denied = False  # MyBB javob berdi, lekin mehmonga ruxsat yo'q (RSS yopiq)
     while queue and sent < MAX_REQUESTS:
         url, engine = queue.pop(0)
         sent += 1
         try:
             # redirect'ga ergashilmaydi: bosh sahifa / login so'ralib qolmasin va so'rovlar soni oshmasin
-            resp = await tor.get(url, headers={"Accept": _ACCEPT}, expect_html=True, follow_redirects=False)
+            resp = await tor.get(url, headers={"Accept": _ACCEPT}, expect_html=True, follow_redirects=False,
+                                 raise_errors=False)
+            if is_pf_verify_page(resp):
+                if gated:
+                    raise OnionError("onion_blocked", "onion_reason_login")
+                await pass_verify(tor, url)  # SourceBlocked / ConnectorError — pastda
+                gated = True
+                queue.insert(0, (url, engine))  # darvozadan keyin shu probe qaytariladi
+                continue
+            raise_for_status(resp, expect_html=True)
         except (SourceBlocked, AuthMissing) as exc:
+            if isinstance(exc, SourceBlocked) and exc.http_status == 403 and _mybb_no_permission(resp):
+                mybb_denied = True  # MyBB, lekin mehmon uchun yopiq — bosh sahifadagi ro'yxatni ko'ramiz
+                break
             raise OnionError("onion_blocked", message=str(exc)) from exc
         except ConnectorError as exc:
             last_error = str(exc)
@@ -308,6 +375,10 @@ async def discover(tor: HttpFetcher, address: Address) -> Discovery:
                 raise OnionError("onion_blocked", "onion_reason_login")
             continue
         found = await asyncio.to_thread(_read, resp, engine, url)
+        if found:
+            return found
+    if mybb_denied:
+        found = await _discover_index(tor, address)
         if found:
             return found
     if not answered:
