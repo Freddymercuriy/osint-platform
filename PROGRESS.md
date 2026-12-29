@@ -23,10 +23,18 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   (xato emas). Blok belgisida (403/429/`_pf_verify` qayta chiqsa) ortiq mavzu ochilmaydi, yig'ilgan metadata saqlanadi.
   **Doxes / shaxsiy bo'lim mavzulari hech qachon ochilmaydi** (index parser ularni allaqachon tashlaydi + ichki himoya).
   "Sinash" (dry-run) da ko'pi bilan 3 mavzu. `pf_entry` cookie qayta ishlatiladi (darvoza har safar yechilmaydi).
-- Migratsiya `0034_pwnforums_post_excerpt`: "PwnForums (Tor)" manbasida `post_excerpt=true`, `excerpt_chars=280`;
-  manba `notes` yangilandi. Boshqa onion manbalarida (DarkForums) default off — xatti-harakati o'zgarmaydi.
+- Migratsiya `0034_pwnforums_post_excerpt`: "PwnForums (Tor)" manbasida `post_excerpt=true`, `excerpt_chars=280`.
+  Boshqa onion manbalarida (DarkForums) default off — xatti-harakati o'zgarmaydi.
 - Testlar: `test_connector_onion_feed.py` (+5: `parse_thread_body`, parcha olinishi, kunlik limit, default off, config
   validatsiya; `onion_thread_mybb.html` fixture). To'liq set — o'tdi.
+- **Jonli tekshiruv (egasi "hozir yig'ib ko'r" dedi): parcha CHIQMADI.** `run_source(124)` — 1 yangi mavzu (CarGurus),
+  lekin `summary` metadata bo'lib qoldi. Sabab: PwnForums mavzu sahifasini (`Thread-…`) mehmonga **HTTP 403** qaytaradi
+  — *"You are not logged in or registered. Please login"*. Ya'ni post matni faqat login qilgan foydalanuvchiga ochiq,
+  platforma esa login/akkaunt ishlatmaydi (qat'iy qoida). Kod to'g'ri ishladi: 403 ni ko'rib xatosiz to'xtadi, metadata
+  saqlandi; faqat 1 behuda 403 so'rov. Xulosa: PwnForums'da parcha **jismonan olinmaydi**.
+- Migratsiya `0035_pwnforums_excerpt_off`: PwnForums'da `post_excerpt` o'chirildi (behuda 403 / probing xavfi yo'q).
+  `onion_feed` dagi `post_excerpt` xususiyati va testlari kodda QOLDI — login talab qilmaydigan, mavzu sahifalari
+  mehmonga ochiq forumlar uchun ishlaydi (hozircha bunday manba yo'q). Jonli bazaga 0034+0035 qo'llandi.
 
 ### PwnForums: `_pf_verify` ALTCHA darvozasi yechiladi + `mybb_index` (2026-12-28)
 - Egasi PwnForums onion manzilini (`pwnfrm…onion`) qo'shishni so'radi: sayt mehmonga `Verify Humanity` ALTCHA v2

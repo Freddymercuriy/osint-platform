@@ -17,8 +17,11 @@ bo'yicha chaqiradi, natijani `services/events/pipeline.py` bazaga yozadi.
   `config.post_excerpt` yoqilsa — har YANGI mavzuning birinchi postidan QISQA parcha (`excerpt_chars`, default 280
   belgi) `summary` ga yoziladi (iqtibos, kod bloki, imzo tashlanadi; platforma sizgan ma'lumotning oynasiga aylanmasin).
   Har parcha — mavzu sahifasiga qo'shimcha 1 so'rov, `max_requests_per_day` limitiga hisoblanadi (limit tugasa qolgan
-  matnlar ertaga; xost navbati va 10–30 s pauza saqlanadi). Tor mijozi faqat `.onion` xostlarga (redirect ham), oddiy
-  mijoz `.onion` ni DNS'ga ham so'ramaydi.
+  matnlar ertaga; xost navbati va 10–30 s pauza saqlanadi). **Faqat mavzu sahifasi mehmonga ochiq forumlarda ishlaydi.**
+  Agar forum mavzu ichini faqat login qilgan foydalanuvchiga ko'rsatsa (PwnForums: `Thread-…` → HTTP 403 "Please
+  login"), parcha olinmaydi — platforma login / akkaunt ishlatmaydi, shuning uchun bunday manbada `post_excerpt`
+  o'chirilgan (default) va faqat mehmonga ochiq metadata qoladi. Tor mijozi faqat `.onion` xostlarga (redirect ham),
+  oddiy mijoz `.onion` ni DNS'ga ham so'ramaydi.
 - `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums, `services/connectors/pf_verify.py`): login emas — 
   challenge (`PBKDF2/SHA-256`, `cost`, `nonce`, `salt`, `keyLength`, `keyPrefix`) → `counter` qidiriladi →
   `POST /_pf_verify/verify` → `pf_entry` cookie (≈8 soat) Tor mijozining cookie savatida qoladi. `onion_feed` va
