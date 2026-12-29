@@ -7,9 +7,26 @@
 **Bosqich:** v2 yangilanishi tugadi (Bosqich 0–9) — tarmoq `feat/v2-upgrade` (`main` ga merge qilinmagan; v1 — `main` da).
 GitHub'da **default branch — `feat/v2-upgrade`** (2026-11-16, foydalanuvchi talabi bilan; `main` o'zgarmagan). Spetsifikatsiya: [`docs/upgrade-v2-spec.md`](docs/upgrade-v2-spec.md).
 Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks`** (tekshiruvlar bo'limi olib tashlandi — pastda).
-**Oxirgi yangilanish:** 2026-12-28
+**Oxirgi yangilanish:** 2026-12-29
 
 ## ▶️ DAVOM ETISH UCHUN
+
+### PwnForums: mavzuning birinchi postidan qisqa parcha (`post_excerpt`) (2026-12-29)
+- Egasi *"pwn forumdan … u quygan narsani faqat nomini emas yozgan narsasini ham qisqacha chiqarsin"* dedi — mavzu
+  sarlavhasi bilan birga muallif yozgan matndan qisqa parcha ham ko'rinsin. Egasi tanladi: **barcha yangi mavzular** +
+  **~280 belgi**.
+- `onion_feed`: yangi `config.post_excerpt` (bool, default false) va `excerpt_chars` (0..1000, default 280). Yoqilsa,
+  dedup'dan keyin har YANGI mavzuning `url` sahifasi ochiladi (`parse_thread_body`: birinchi `.post_body`, iqtibos /
+  `blockquote` / kod bloki / imzo / tahrir izohi tashlanadi, `excerpt_chars` belgiga kesiladi) → `summary` ga yoziladi
+  (`extra["excerpt"]` ham). Metadata (`site · section`) faqat matn olinmaganda qoladi.
+- Har parcha — qo'shimcha so'rov, `max_requests_per_day` ga hisoblanadi; limit tugasa qolgan matnlar matnsiz qoladi
+  (xato emas). Blok belgisida (403/429/`_pf_verify` qayta chiqsa) ortiq mavzu ochilmaydi, yig'ilgan metadata saqlanadi.
+  **Doxes / shaxsiy bo'lim mavzulari hech qachon ochilmaydi** (index parser ularni allaqachon tashlaydi + ichki himoya).
+  "Sinash" (dry-run) da ko'pi bilan 3 mavzu. `pf_entry` cookie qayta ishlatiladi (darvoza har safar yechilmaydi).
+- Migratsiya `0034_pwnforums_post_excerpt`: "PwnForums (Tor)" manbasida `post_excerpt=true`, `excerpt_chars=280`;
+  manba `notes` yangilandi. Boshqa onion manbalarida (DarkForums) default off — xatti-harakati o'zgarmaydi.
+- Testlar: `test_connector_onion_feed.py` (+5: `parse_thread_body`, parcha olinishi, kunlik limit, default off, config
+  validatsiya; `onion_thread_mybb.html` fixture). To'liq set — o'tdi.
 
 ### PwnForums: `_pf_verify` ALTCHA darvozasi yechiladi + `mybb_index` (2026-12-28)
 - Egasi PwnForums onion manzilini (`pwnfrm…onion`) qo'shishni so'radi: sayt mehmonga `Verify Humanity` ALTCHA v2

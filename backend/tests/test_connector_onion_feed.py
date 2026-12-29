@@ -29,7 +29,7 @@ from app.services.connectors.base import (
 )
 from app.services.connectors.http import BlockedAddress, HttpFetcher, assert_public_url, is_onion_url
 from app.services.connectors import onion_feed
-from app.services.connectors.onion_feed import OnionFeedConnector, title_key
+from app.services.connectors.onion_feed import OnionFeedConnector, parse_thread_body, title_key
 from app.services.events import scheduler
 from tests.helpers import GATE_HTML, ago, fixture_bytes, pf_challenge, use_transport
 
@@ -235,6 +235,9 @@ async def test_one_feed_failing_keeps_the_others():
     ({"feeds": [{"url": FEED, "every_minutes": -5}]}, "every_minutes"),
     ({"feeds": [{"url": FEED}], "max_requests_per_day": 0}, "max_requests_per_day"),
     ({"feeds": [{"url": FEED}], "max_requests_per_day": 10_000}, "max_requests_per_day"),
+    ({"feeds": [{"url": FEED}], "post_excerpt": "yes"}, "post_excerpt"),
+    ({"feeds": [{"url": FEED}], "excerpt_chars": -1}, "excerpt_chars"),
+    ({"feeds": [{"url": FEED}], "excerpt_chars": 5000}, "excerpt_chars"),
 ])
 def test_config_validation(config, match):
     with pytest.raises(ConfigError, match=match):
@@ -415,3 +418,73 @@ async def test_pf_verify_gate_not_passed_is_blocked():
 
     with pytest.raises(SourceBlocked, match="_pf_verify"):
         await OnionFeedConnector().fetch(_ctx(handler, config=INDEX_CFG))
+
+
+# ---------------------------------------------------------------- post matni (qisqa parcha, post_excerpt)
+EXCERPT_CFG = {**INDEX_CFG, "post_excerpt": True, "excerpt_chars": 280}
+
+
+def test_parse_thread_body_strips_quotes_and_truncates():
+    short = parse_thread_body(fixture_bytes("onion_thread_mybb.html"), 40)
+    assert short.startswith("Selling a fresh") and len(short) == 40  # qisqa kesiladi
+    full = parse_thread_body(fixture_bytes("onion_thread_mybb.html"), 1000)
+    # Iqtibos, kod bloki, imzo, tahrir izohi va keyingi javob tashlanadi — muallif matni qoladi
+    assert not any(s in full for s in ("Admin Wrote", "id,name,phone", "signature", "last modified", "later reply"))
+    assert parse_thread_body(b"<html><body>no posts here</body></html>", 100) == ""
+    assert parse_thread_body(fixture_bytes("onion_thread_mybb.html"), 0) == ""  # o'chirilgan
+
+
+async def test_post_excerpt_fetches_first_post_body():
+    index = fixture_bytes("onion_index_mybb.html")
+    thread = fixture_bytes("onion_thread_mybb.html")
+    calls: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.path)
+        if req.url.path == "/":
+            return httpx.Response(200, content=index, headers=INDEX_HTML)
+        if req.url.path.startswith("/Thread-"):
+            return httpx.Response(200, content=thread, headers=INDEX_HTML)
+        return httpx.Response(404)
+
+    res = await OnionFeedConnector().fetch(_ctx(handler, config=EXCERPT_CFG))
+    # Bosh sahifa (1) + har yangi mavzuning birinchi posti (4); Doxes bo'limi ochilmaydi
+    assert sum(p.startswith("/Thread-") for p in calls) == 4
+    assert all("Doxes" not in p and "Someone" not in p for p in calls)
+    first = res.items[0]
+    assert first.summary.startswith("Selling a fresh Alpha Telecom database dump")  # post matni, metadata o'rniga
+    assert len(first.summary) <= 280 and first.extra["excerpt"] == first.summary
+    assert not any(s in first.summary for s in
+                   ("Admin Wrote", "no reselling", "id,name,phone", "signature", "later reply"))
+    assert "matn parchasi: 4" in res.note
+    assert res.state["budget"]["count"] == 5  # 1 bosh sahifa + 4 mavzu
+
+
+async def test_post_excerpt_respects_daily_cap():
+    index = fixture_bytes("onion_index_mybb.html")
+    thread = fixture_bytes("onion_thread_mybb.html")
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/":
+            return httpx.Response(200, content=index, headers=INDEX_HTML)
+        return httpx.Response(200, content=thread, headers=INDEX_HTML)
+
+    cfg = {**EXCERPT_CFG, "max_requests_per_day": 3}
+    res = await OnionFeedConnector().fetch(_ctx(handler, config=cfg))
+    assert res.state["budget"]["count"] == 3  # 1 bosh sahifa + 2 mavzu, keyin limit
+    got = [i for i in res.items if "excerpt" in i.extra]
+    plain = [i for i in res.items if "excerpt" not in i.extra]
+    assert len(got) == 2 and "kunlik so'rov limiti (3)" in res.note
+    assert plain and all(i.summary.startswith("NightBazaar") for i in plain)  # matnsizlarda metadata qoladi
+
+
+async def test_post_excerpt_off_by_default_opens_no_threads():
+    calls: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.path)
+        return httpx.Response(200, content=fixture_bytes("onion_index_mybb.html"), headers=INDEX_HTML)
+
+    res = await OnionFeedConnector().fetch(_ctx(handler, config=INDEX_CFG))  # post_excerpt yo'q
+    assert calls == ["/"] and all("excerpt" not in i.extra for i in res.items)
+    assert all(i.summary.startswith("NightBazaar") for i in res.items)

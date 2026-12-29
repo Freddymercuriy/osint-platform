@@ -5,9 +5,11 @@
 Qoidalar (docs/connectors.md, egasi qarori 2026-11-20):
 - `.onion` faqat shu ulagich orqali, faqat admin qo'shgan manbalar (ro'yxat — `sources` jadvali), faqat Tor orqali
   (`ctx.tor`, TOR_PROXY_URL) va faqat v3 manzillar; lentalar va mavzu havolalari bitta .onion xostda.
-- Faqat metadata: mavzu sarlavhasi, havolasi, vaqti, bo'lim nomi, muallif taxallusi (aktor). Post matni
-  (description / content — sizgan ma'lumot namunasi, parol, shaxsiy ma'lumot bo'lishi mumkin), fayllar, rasmlar
-  va mavzu sahifalari OLINMAYDI va saqlanmaydi.
+- Metadata: mavzu sarlavhasi, havolasi, vaqti, bo'lim nomi, muallif taxallusi (aktor). Fayllar, rasmlar va
+  avatarlar OLINMAYDI. Post matni odatda olinmaydi, lekin admin `post_excerpt` ni yoqsa — mavzuning birinchi
+  postidan QISQA parcha (`excerpt_chars`, default 280 belgi) olinadi va `summary` ga yoziladi. Parcha qisqa
+  kesiladi (platforma sizgan ma'lumotning oynasiga aylanmasin); Doxes / shaxsiy ma'lumot bo'limining mavzulari
+  esa hech qachon ochilmaydi (matni ham, havolasi ham olinmaydi).
 - Login / akkaunt — yo'q. `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums) avtomatik yechiladi
   (`pf_verify.pass_verify`: challenge → PBKDF2 counter → verify → `pf_entry` cookie mijozda qoladi). Boshqa
   challenge / login sahifasi — `SourceBlocked` (chetlab o'tilmaydi).
@@ -21,7 +23,9 @@ Bloklanmaslik qoidalari (xushmuomalalik — niqoblanish EMAS; forum bizni bot de
   4. "Sinash" (dry-run) — faqat birinchi lenta.
   5. 403 / 429 / challenge / login sahifasi — darhol to'xtaydi (qolgan lentalar so'ralmaydi), manba blocked /
      degraded, scheduler kutishni o'zi uzaytiradi (≤ 6 soat, Retry-After hurmat qilinadi).
-  6. Faqat lenta: mavzu sahifalari, rasmlar, fayllar ochilmaydi (sayt yuklamasi — 1 so'rov / lenta).
+  6. Asosan lenta: rasmlar va fayllar ochilmaydi. `post_excerpt` yoqilganda yangi mavzularning birinchi posti
+     ochiladi (har biri — qo'shimcha 1 so'rov, kunlik limitga hisoblanadi; limit tugasa qolgan matnlar olinmaydi,
+     xost navbati va 10–30 s pauza baribir saqlanadi; Doxes bo'limi ochilmaydi).
   7. Niqob yo'q: User-Agent ochiq (platforma nomi), Tor zanjiri ataylab almashtirilmaydi, login / akkaunt yo'q.
      `_pf_verify` proof-of-work darvozasi yechiladi (hisob talab qilmaydi — login emas), `pf_entry` cookie
      mijozda saqlanadi. Mehmon sessiyasi cookie'lari ham mijozda qoladi — har so'rov yangi sessiya ochmaydi.
@@ -33,6 +37,8 @@ config:
           url — RSS/Atom lenta yoki MyBB bosh sahifasi (`http://<v3>.onion/`): mehmon uchun RSS yopiq bo'lsa
           (PwnForums) — `Latest Posts` va bo'limlardagi oxirgi mavzular shu sahifadan olinadi.
   site  — ko'rsatiladigan forum nomi ("DarkForums"); bo'sh — manba nomi
+  post_excerpt — true bo'lsa yangi mavzuning birinchi postidan qisqa parcha olinadi (default false)
+  excerpt_chars — parcha uzunligi, belgi (0..1000, default 280; `post_excerpt` yoqilganda)
   repost_memory — bir xil sarlavha bilan qayta e'lon qilingan mavzularni eslab qolish soni (default 500)
   max_requests_per_day — kunlik so'rov limiti (1..500, default 80)
 
@@ -64,6 +70,7 @@ from app.services.connectors.base import (
     ConnectorError,
     FetchContext,
     FetchResult,
+    RateLimited,
     RawItem,
     SourceBlocked,
     SourceView,
@@ -76,6 +83,9 @@ MAX_FEEDS = 10
 MAX_ITEMS_PER_FEED = 100
 DEFAULT_MEMORY = 500
 DEFAULT_DAILY_REQUESTS = 80
+DEFAULT_EXCERPT_CHARS = 280  # `post_excerpt` yoqilganda birinchi post parchasi uzunligi (butun post emas)
+MAX_EXCERPT_CHARS = 1000
+DRY_RUN_BODY_LIMIT = 3  # "Sinash" da ko'pi bilan shuncha mavzu matni ochiladi (forumga yuk bermaslik uchun)
 # Manba intervali jitter bilan (±20%) keladi — lenta `every_minutes` ning 75% o'tgan bo'lsa "navbatda" hisoblanadi
 DUE_TOLERANCE = 0.75
 
@@ -253,6 +263,28 @@ def parse_feed(content: bytes, feed: dict, site: str, host: str) -> list[RawItem
     return items
 
 
+# ---------------------------------------------------------------- mavzuning birinchi posti (qisqa parcha)
+# Iqtiboslar (blockquote / quote), kod bloklari, imzo va tahrir izohi tashlanadi — muallif o'zi yozgan matn qoladi.
+_BODY_DROP = "blockquote, .quote, .codeblock, .code, .code_header, cite, script, style, .edited_div, .signature"
+
+
+def parse_thread_body(content: bytes, limit: int) -> str:
+    """MyBB `showthread` sahifasidan birinchi postning matnini QISQA parcha qilib qaytaradi (`limit` belgi).
+
+    Faqat `.post_body` (muallifning o'z matni); iqtiboslar, kod bloklari, imzo tashlanadi. Topilmasa — bo'sh satr
+    (metadata summary saqlanadi). Fayl / rasm / havola yuklab olinmaydi.
+    """
+    if limit <= 0:
+        return ""
+    soup = BeautifulSoup(content, "html.parser")
+    body = soup.select_one("div.post_body") or soup.select_one("[id^='pid_']")
+    if body is None:
+        return ""
+    for junk in body.select(_BODY_DROP):
+        junk.extract()
+    return _plain(body.get_text(" ", strip=True), limit)
+
+
 @register
 class OnionFeedConnector(Connector):
     kind = "onion_feed"
@@ -294,6 +326,12 @@ class OnionFeedConnector(Connector):
         cap = config.get("max_requests_per_day", DEFAULT_DAILY_REQUESTS)
         if not isinstance(cap, int) or isinstance(cap, bool) or not 1 <= cap <= 500:
             raise ConfigError("config.max_requests_per_day — 1..500")
+        excerpt = config.get("post_excerpt", False)
+        if not isinstance(excerpt, bool):
+            raise ConfigError("config.post_excerpt — true yoki false")
+        chars = config.get("excerpt_chars", DEFAULT_EXCERPT_CHARS)
+        if not isinstance(chars, int) or isinstance(chars, bool) or not 0 <= chars <= MAX_EXCERPT_CHARS:
+            raise ConfigError(f"config.excerpt_chars — 0..{MAX_EXCERPT_CHARS}")
 
     def target_urls(self, source: SourceView) -> list[str]:
         # .onion DNS'da yo'q — SSRF (ommaviy IP) tekshiruvi qo'llanmaydi; xost validate_config'da (faqat v3 .onion)
@@ -320,6 +358,8 @@ class OnionFeedConnector(Connector):
         site = str(cfg.get("site") or ctx.source.name)[:64]
         memory = int(cfg.get("repost_memory", DEFAULT_MEMORY))
         cap = int(cfg.get("max_requests_per_day", DEFAULT_DAILY_REQUESTS))
+        excerpt = bool(cfg.get("post_excerpt", False))
+        excerpt_chars = int(cfg.get("excerpt_chars", DEFAULT_EXCERPT_CHARS))
         prev_state = dict(ctx.source.state or {})
         now = _now()
         today = now.date().isoformat()
@@ -382,12 +422,48 @@ class OnionFeedConnector(Connector):
                 continue  # qayta e'lon qilingan reklama / bir xil mavzu
             batch.add(key)
             fresh.append(it)
+
+        # `post_excerpt`: yangi mavzularning birinchi postidan qisqa parcha (har biri — qo'shimcha so'rov,
+        # kunlik limitga hisoblanadi). Doxes / shaxsiy bo'lim ochilmaydi; blok belgisida ortiq so'ralmaydi.
+        excerpts = 0
+        if excerpt and excerpt_chars > 0 and fresh:
+            accept = {"Accept": "text/html, */*;q=0.5"}
+            for it in fresh:
+                if is_personal_data(it.extra.get("section") or ""):
+                    continue  # himoya: shaxsiy ma'lumot bo'limining mavzusi ochilmaydi
+                if ctx.dry_run:
+                    if excerpts >= DRY_RUN_BODY_LIMIT:
+                        break  # "Sinash" — bir nechta namuna yetarli
+                elif used >= cap:
+                    capped = True  # kunlik limit — qolgan mavzu matnlari ertaga
+                    break
+                used += 1
+                try:
+                    resp = await ctx.tor.get(it.url, headers=accept, raise_errors=False)
+                    if is_pf_verify_page(resp):  # cookie eskirgan bo'lsa — darvozani qayta yechamiz
+                        await pass_verify(ctx.tor, it.url)
+                        resp = await ctx.tor.get(it.url, headers=accept, raise_errors=False)
+                    if is_pf_verify_page(resp):
+                        break  # darvozadan o'tilmadi — ortiq mavzu ochmaymiz (metadata qoladi)
+                    raise_for_status(resp)
+                except (SourceBlocked, RateLimited):
+                    break  # 403 / 429 / challenge — ortiq so'ramaymiz, yig'ilgan metadata saqlanadi
+                except ConnectorError:
+                    continue  # bu mavzu matni olinmadi (vaqt tugadi) — keyingisiga o'tamiz
+                text = await asyncio.to_thread(parse_thread_body, resp.content, excerpt_chars)
+                if text:
+                    it.summary = text  # post matni (qisqa) — metadata o'rniga
+                    it.extra["excerpt"] = text
+                    excerpts += 1
+
         total = len(cfg["feeds"])
         note = f"lentalar: {done}/{total}"
         if len(plan) < total:
             note += " (qolganlari hali navbatda emas)"
         if capped:
             note += f"; kunlik so'rov limiti ({cap}) tugadi — qolgan lentalar ertaga"
+        if excerpt:
+            note += f"; matn parchasi: {excerpts}"
         if failures:
             note += f"; {len(failures)} ta lenta xato: {failures[0]}"[:300]
         if ctx.dry_run:

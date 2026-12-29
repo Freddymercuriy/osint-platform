@@ -12,8 +12,12 @@ bo'yicha chaqiradi, natijani `services/events/pipeline.py` bazaga yozadi.
   `sources` jadvali), faqat Tor orqali (`ctx.tor`, `TOR_PROXY_URL`, docker-compose `tor` xizmati), faqat v3 manzil
   va faqat mehmonga ochiq RSS / Atom lentalari yoki (RSS mehmonga yopiq bo'lsa) MyBB bosh sahifasidagi `Latest Posts`
   va bo'limlarning oxirgi mavzulari (`engine="mybb_index"`, `feed_url` = bosh sahifa; PwnForums). Olinadi: mavzu
-  sarlavhasi, havola, vaqt, bo'lim, muallif taxallusi. Olinmaydi: post matni, fayllar, rasmlar, mavzu sahifalari;
-  Doxes kabi xususiy shaxslar bo'limlari qo'shilmaydi. Tor mijozi faqat `.onion` xostlarga (redirect ham), oddiy
+  sarlavhasi, havola, vaqt, bo'lim, muallif taxallusi. Olinmaydi: fayllar, rasmlar, avatarlar; Doxes kabi xususiy
+  shaxslar bo'limlari butunlay (matni ham, havolasi ham) qo'shilmaydi. **Post matni** odatda olinmaydi, lekin
+  `config.post_excerpt` yoqilsa — har YANGI mavzuning birinchi postidan QISQA parcha (`excerpt_chars`, default 280
+  belgi) `summary` ga yoziladi (iqtibos, kod bloki, imzo tashlanadi; platforma sizgan ma'lumotning oynasiga aylanmasin).
+  Har parcha — mavzu sahifasiga qo'shimcha 1 so'rov, `max_requests_per_day` limitiga hisoblanadi (limit tugasa qolgan
+  matnlar ertaga; xost navbati va 10–30 s pauza saqlanadi). Tor mijozi faqat `.onion` xostlarga (redirect ham), oddiy
   mijoz `.onion` ni DNS'ga ham so'ramaydi.
 - `_pf_verify` ALTCHA proof-of-work darvozasi (PwnForums, `services/connectors/pf_verify.py`): login emas — 
   challenge (`PBKDF2/SHA-256`, `cost`, `nonce`, `salt`, `keyLength`, `keyPrefix`) → `counter` qidiriladi →
