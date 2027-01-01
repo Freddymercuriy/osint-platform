@@ -341,7 +341,10 @@ async def test_planner_respects_enabled_at_filters_and_modes(db):
         select(EventRecord.id).where(EventRecord.uid == "uz")))]]
 
 
-async def test_underground_only_waits_for_approval_and_cap_applies(db):
+async def test_underground_only_goes_out_automatically_and_cap_applies(db):
+    # Egasi qarori (2027-01-01): yashirin manbali post qo'lda tasdiqlanmaydi — `auto` kanalda darhol navbatga
+    # (tasdiqlash oqimi yo'q edi, bunday postlar `awaiting_approval` da abadiy qotib qolardi). Matnda
+    # "tasdiqlanmagan" belgisi (`pub_conf_underground`) qoladi, LLM filtri ham ishlaydi.
     src = Source(name="Leak chat", kind="telegram_user", reliability="underground", config={}, enabled=True)
     db.add(src)
     await db.commit()
@@ -350,8 +353,42 @@ async def test_underground_only_waits_for_approval_and_cap_applies(db):
     await _event(db, uid="m", title="Phishing wave", uz=("Fishing to'lqini pochtalarga tarqalmoqda", ""))
     await planner.plan(db)
     posts = await _posts(db, d)
-    assert [p.status for p in posts] == ["awaiting_approval", "skipped"]
+    assert [p.status for p in posts] == ["queued", "skipped"]
     assert posts[1].skip_reason == "daily_cap" and posts[0].meta["underground_only"] is True
+    assert t("pub_conf_underground", d.lang) in posts[0].text
+
+
+async def test_review_mode_still_waits_for_approval(db):
+    d = await _dest(db, mode="review")
+    await _event(db, uid="r", title="Phishing wave", uz=("Fishing to'lqini pochtalarga tarqalmoqda", ""))
+    await planner.plan(db)
+    assert [p.status for p in await _posts(db, d)] == ["awaiting_approval"]
+
+
+async def test_migration_0036_releases_stuck_underground_posts(db):
+    import importlib
+
+    from sqlalchemy import text
+
+    mig = importlib.import_module("migrations.versions.0036_underground_auto")
+    auto = await _dest(db)
+    review = await _dest(db, name="Tasdiq", chat_id=CHAT - 1, mode="review")
+    rows = {}
+    for key, dest, age in (("old", auto, 30), ("fresh", auto, 1), ("review", review, 30)):
+        p = await planner.insert_post(db, destination_id=dest.id, kind="alert", dedup_key=f"alert:{key}",
+                                      status="awaiting_approval", lang="uz", text=key)
+        assert p is not None
+        rows[key] = p.id
+        await db.execute(text("update channel_posts set created_at = now() - make_interval(hours => :h) where id = :i"),
+                         {"h": age, "i": p.id})
+    await db.commit()
+    for sql in mig.FIX_SQL:
+        await db.execute(text(sql))
+    await db.commit()
+    got = {k: await db.get(ChannelPost, i, populate_existing=True) for k, i in rows.items()}
+    assert (got["old"].status, got["old"].skip_reason) == ("expired", "stale")  # 6 soatdan eski — eskirgan
+    assert got["fresh"].status == "queued"
+    assert got["review"].status == "awaiting_approval"  # review rejimi — tegilmaydi
 
 
 async def test_quiet_hours_send_silently(db, monkeypatch):

@@ -12,7 +12,8 @@ tashlab yuborilmaydi: kutish chegarasidan (`require_translation` — `PUBLISHER_
 holda `PUBLISHER_TRANSLATION_WAIT_MINUTES`; 6 soatdan oshmaydi) keyin yoki tarjima `failed`/`skipped` bo'lsa darhol —
 asl tilda, "tarjima tayyor emas" izohi bilan.
 Rejim: `dry_run` — post to'liq tayyorlanib saqlanadi, Telegram'ga chiqmaydi (`skipped / dry_run`);
-`review` — `awaiting_approval`; `auto` — `queued`, lekin yagona manbasi yashirin kanal bo'lsa `awaiting_approval`.
+`review` — `awaiting_approval`; `auto` — `queued` (yashirin manbali post ham — egasi qarori 2027-01-01: qo'lda
+tasdiqlash yo'q, matnda "tasdiqlanmagan" belgisi bor, LLM filtri ishlaydi).
 Sokin soatlar (Toshkent): `all_silent` — ovozsiz; `uz_sound` — faqat O'zbekiston kritik ovozli; `hold` — tonggacha.
 Kunlik chegara (`max_instant_per_day`) dan oshgani — `skipped / daily_cap`.
 Bitta voqea — bitta post: shu kanalga oxirgi 48 soatda chiqqan voqeani boshqa nashr yozgan bo'lsa (`stories.py`,
@@ -204,7 +205,7 @@ async def plan_destination(db: AsyncSession, d: ChannelDestination, now: datetim
         status, skip_reason, silent, scheduled = "queued", None, False, None
         if d.mode == "dry_run":
             status, skip_reason = "skipped", "dry_run"
-        elif d.mode == "review" or underground_only:
+        elif d.mode == "review":
             status = "awaiting_approval"
         if status != "skipped" and used_today >= d.max_instant_per_day:
             status, skip_reason = "skipped", "daily_cap"
