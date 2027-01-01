@@ -101,3 +101,21 @@ async def test_disabled_or_no_key_makes_no_call(monkeypatch):
     monkeypatch.setattr(settings, "llm_filter_enabled", True)
     monkeypatch.setattr(settings, "anthropic_api_key", None)
     assert await llm_filter.judge(_view(), "t", channel_lang="uz", transport=t) is None
+
+
+def test_prompt_says_untranslated_post_without_summary_is_normal():
+    # Tarjimasi kechikkan post (asl tilda, xulosasiz) — LLM uni "placeholder, mazmuni yo'q" deb tashlab yuborardi
+    # ("Хакеры атаковали банковскую систему…" va yana ~20 ta haqiqiy yangilik, 2026-12)
+    v = _view()
+    v.translated, v.summary = False, ""
+    p = llm_filter._build_prompt(v, "txt", "uz")
+    assert "Translated: no" in p and "judge by the title" in p
+    assert "Translated: yes" in llm_filter._build_prompt(_view(), "txt", "uz")
+
+
+def test_system_prompt_is_lenient():
+    s = llm_filter.SYSTEM.lower()
+    assert "when in doubt whether the subject is cyber-related, keep" in s
+    assert "a title alone is enough" in s
+    assert "added automatically" in s  # sarlavha/kategoriya/heshteg postni mavzuga aylantirmaydi
+    assert "lower the score" not in s or "never lower the score" in s  # takrorlar stories.py da — ball tushmaydi
