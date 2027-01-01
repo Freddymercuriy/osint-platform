@@ -7,9 +7,25 @@
 **Bosqich:** v2 yangilanishi tugadi (Bosqich 0–9) — tarmoq `feat/v2-upgrade` (`main` ga merge qilinmagan; v1 — `main` da).
 GitHub'da **default branch — `feat/v2-upgrade`** (2026-11-16, foydalanuvchi talabi bilan; `main` o'zgarmagan). Spetsifikatsiya: [`docs/upgrade-v2-spec.md`](docs/upgrade-v2-spec.md).
 Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks`** (tekshiruvlar bo'limi olib tashlandi — pastda).
-**Oxirgi yangilanish:** 2026-12-29
+**Oxirgi yangilanish:** 2027-01-01
 
 ## ▶️ DAVOM ETISH UCHUN
+
+### Yashirin manbali postlar qo'lda tasdiqlanmaydi (2027-01-01)
+- Egasi DarkForums'dagi "Kazakhstan Database" (2,38 mln yozuv, 2026-12-31) kanalga chiqmaganini so'radi. Sabab: hodisa
+  06:07 da yig'ilgan, post tayyorlangan, lekin `auto` kanalda ham yagona manbasi yashirin kanal bo'lgan post
+  `awaiting_approval` bo'lardi, tasdiqlash oqimi (review chat) esa yozilmagan — 8 ta post abadiy qotib qolgan edi.
+  Yangilik kanalga faqat @dailydarkweb orqali 07:17 da chiqqan.
+- Egasi: *"ularni avtomatik qil, olib tashla qo'lda tasdiqlashni"*. `planner.py`: `awaiting_approval` — faqat `review`
+  rejimida; `auto` kanalda yashirin manbali post ham darhol navbatga (matnda "yashirin kanaldagi da'vo, tasdiqlanmagan"
+  belgisi va LLM filtri qoladi, reytingdagi `underground_only` −10 ham).
+- Migratsiya **`0036_underground_auto`**: `auto` kanallarda qotib qolganlari — 6 soatdan eskisi `expired / stale`,
+  qolgani `queued`. Jonli bazaga qo'llandi: 8 ta (2026-12-11 … 12-31) → `expired` (eskirgan, spam/buyruqlar ham bor edi).
+- Testlar: `test_underground_only_goes_out_automatically_and_cap_applies`, `test_review_mode_still_waits_for_approval`,
+  `test_migration_0036_releases_stuck_underground_posts`; publisher + migratsiya testlari (82) — o'tdi.
+- Eslatma: loyiha papkasi endi **`/media/ubuntu/D1/osint`** (disk `D1` ga ulangan; `/media/ubuntu/D/osint/backend` —
+  docker yaratgan bo'sh root papka). Frontend konteyneri hali 2026-12-09 obrazida (12-dekabr UI tuzatishlari
+  joylanmagan).
 
 ### PwnForums: mavzuning birinchi postidan qisqa parcha (`post_excerpt`) (2026-12-29)
 - Egasi *"pwn forumdan … u quygan narsani faqat nomini emas yozgan narsasini ham qisqacha chiqarsin"* dedi — mavzu
