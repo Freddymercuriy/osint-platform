@@ -27,8 +27,9 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
   `expired` qilardi (CLI `approve` ham eski postni chiqara olmasdi) — `sender._human_approved`: `approved_at` bor post
   (va uning `followup` i) eskirmaydi; test `test_sender_sends_old_alert_approved_by_a_human`. 8 ta eskidan 3 tasi
   `channel.py approve` bilan chiqarildi (2027-01-01 13:12, xabar 459–461): CMB Bank (UZ), IDENTITYPS (UZ),
-  Id KYRGYZSTAN FREE (KG). Chiqarilmadi: 2 ta `/s evisa…` bot buyrug'i, "БАЗУКА🔥" reklamasi, BF Chat'dagi gap
-  ("payme" — inglizcha "pay me", Payme emas), "Kazakhstan Database" (@dailydarkweb orqali 455-xabar bo'lib chiqqan).
+  Id KYRGYZSTAN FREE (KG). Qolgan 5 tasi (2 ta `/s evisa…` bot buyrug'i, "БАЗУКА🔥" reklamasi, BF Chat'dagi gap,
+  @dailydarkweb orqali chiqqan "Kazakhstan Database" takrori) avval ushlab qolindi; egasi *"hammasini chiqar"* dedi —
+  13:15 da chiqarildi (xabar 462–466). 8 tasi ham kanalda.
 - Eslatma: loyiha papkasi endi **`/media/ubuntu/D1/osint`** (disk `D1` ga ulangan; `/media/ubuntu/D/osint/backend` —
   docker yaratgan bo'sh root papka). Frontend konteyneri hali 2026-12-09 obrazida (12-dekabr UI tuzatishlari
   joylanmagan).
