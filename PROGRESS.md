@@ -11,6 +11,25 @@ Yon tarmoqlar: `feat/telegram-channel` (kanal, tugamagan), **`feat/remove-checks
 
 ## ▶️ DAVOM ETISH UCHUN
 
+### LLM-filtr yumshatildi (2027-01-01)
+- Egasi: *"llm ni yumshat"*. Oxirgi 14 kunda kanal uchun 135 post chiqdi, 106 takror, 66 LLM-filtr tashlagan. 66 ning
+  ko'pi haqiqiy yangilik edi. Sabablar:
+  - tarjimasi kechikkan post asl tilda, xulosasiz va "Tarjima hali tayyor emas" izohi bilan keladi, LLM uni
+    "placeholder, mazmuni yo'q" deb tashlardi (~20 ta, masalan "Хакеры атаковали банковскую систему…");
+  - "iqtisodiy / siyosiy yangilik" deb tashlash (Tojikiston banklariga kiberhujum, €220 mln o'g'irlik);
+  - promptdagi "boshqalar ham yozgan bo'lsa ballni tushir" qoidasi ("duplicate copy") — takrorlar `stories.py` da.
+- `llm_filter.py`: yangi `SYSTEM` — mavzu sinovi postning o'z sarlavhasi/xulosasi bo'yicha (ro'yxat: hujum, buzish,
+  sizib chiqish va shaxsiy ma'lumot oshkorligi, firibgarlik, kiberjinoyat ishlari, qonun/strategiya/statistika va
+  h.k.), qisqa / tasdiqlanmagan / "iqtisod" ko'rinishidagi / boshqalar yozgan bo'lsa ham KEEP; sarlavhaning o'zi
+  yetarli; tarjima tayyor emasligi normal; kanal sarlavhasi, kategoriya, heshteglar mavzu belgisi emas; shubha bo'lsa —
+  KEEP. DROP: siyosat, iqtisod, soliq, sport, madaniyat, bayram, xarid, reklama, chat gaplari, ma'lumotnoma ro'yxatlar.
+  `_build_prompt`: `Translated: yes|no …` qatori, bo'sh xulosa — "(none — judge by the title)".
+- Tekshiruv (jonli Ollama qwen3.5:9b, oxirgi 14 kun qayta baholandi): tashlanganlar 66 → 20 (46 tasi endi o'tadi),
+  chiqqanlardan namuna 41/41 — o'tadi. Axlat tashlanishda davom etadi (futbol, yolka, MDH ro'yxati, bot sovg'asi,
+  video/kurs reklamasi). Chegaradagi 4–5 tasi o'tib ketadi (Senat majlisi — kun tartibida kiberxavfsizlik qonuni,
+  5G soliq imtiyozi, "Yil AI" yakuni, yopiq chat reklamasi). Testlar: `test_llm_filter.py` (+2), publisher — o'tdi.
+  Qayta baholash skripti: skill `osint-platform` → `scripts/llm_replay.py`.
+
 ### Yashirin manbali postlar qo'lda tasdiqlanmaydi (2027-01-01)
 - Egasi DarkForums'dagi "Kazakhstan Database" (2,38 mln yozuv, 2026-12-31) kanalga chiqmaganini so'radi. Sabab: hodisa
   06:07 da yig'ilgan, post tayyorlangan, lekin `auto` kanalda ham yagona manbasi yashirin kanal bo'lgan post
