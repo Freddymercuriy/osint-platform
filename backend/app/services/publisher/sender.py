@@ -8,7 +8,7 @@ Xatolar:
 - 403 / chat topilmadi — kanal `down`, ogohlantirish `channel_down`, shu kanalga yuborish to'xtaydi;
 - 401 — bot `invalid`, hamma yuborish to'xtaydi, ogohlantirish `bot_token_invalid`;
 - tarmoq — eksponensial kutish + jitter; boshqa 400 — `failed`.
-Tezkor xabar yig'ilganidan 6 soat ichida yuborilmasa — `expired`.
+Tezkor xabar yig'ilganidan 6 soat ichida yuborilmasa — `expired`; qo'lda tasdiqlangani (`approved_at`) bundan mustasno.
 Xato matnlari `bot.redact` dan o'tgan (token hech qayerga yozilmaydi).
 """
 
@@ -169,6 +169,16 @@ async def _deliver(client: BotClient, d: ChannelDestination, p: ChannelPost, rep
         return await _send(client, d, p, plain(text), reply_to, markup, parse_mode=None, photo=photo)
 
 
+async def _human_approved(db: AsyncSession, p: ChannelPost) -> bool:
+    """Qo'lda tasdiqlangan post (yoki uning davomi) eskirmaydi: odam uning yoshini ko'rib chiqarishga qaror qilgan."""
+    if p.approved_at is not None:
+        return True
+    if p.kind == "followup" and p.reply_to_post_id:
+        parent = await db.get(ChannelPost, p.reply_to_post_id)
+        return parent is not None and parent.approved_at is not None
+    return False
+
+
 async def send_due(db: AsyncSession, client: BotClient, now: datetime | None = None, *, max_posts: int = 10,
                    sleep: Callable[[float], Awaitable] = asyncio.sleep,
                    clock: Callable[[], float] = time.monotonic) -> SendStats:
@@ -197,7 +207,8 @@ async def send_due(db: AsyncSession, client: BotClient, now: datetime | None = N
         if d.id in blocked:
             continue
         now = datetime.now(UTC) if stats.sent else now
-        if p.kind in ("alert", "followup") and p.created_at and p.created_at < now - EXPIRE:
+        if (p.kind in ("alert", "followup") and p.created_at and p.created_at < now - EXPIRE
+                and not await _human_approved(db, p)):
             p.status, p.skip_reason = "expired", "stale"
             stats.expired += 1
             await db.commit()

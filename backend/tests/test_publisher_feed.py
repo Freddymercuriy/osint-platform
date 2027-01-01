@@ -501,6 +501,23 @@ async def test_sender_expires_old_alerts_and_recovers_sending(db):
     await c.aclose()
 
 
+async def test_sender_sends_old_alert_approved_by_a_human(db):
+    # Odam (CLI `approve` / egasi) eski postni ataylab chiqargan — 6 soatlik eskirish qoidasi unga qo'llanmaydi
+    d = await _dest(db)
+    await _event(db, uid="a")
+    await planner.plan(db)
+    (post,) = await _posts(db, d)
+    await db.execute(ChannelPost.__table__.update().where(ChannelPost.__table__.c.id == post.id)
+                     .values(created_at=datetime.now(UTC) - timedelta(days=3), approved_at=datetime.now(UTC)))
+    await db.commit()
+    tg = FakeTelegram()
+    c = tg.client()
+    stats = await sender.send_due(db, c, sleep=_no_sleep)
+    assert stats.expired == 0 and stats.sent == 1
+    assert [p.status for p in await _posts(db, d)] == ["sent"]
+    await c.aclose()
+
+
 async def test_rate_state_spacing_and_minute_cap():
     r = sender.RateState()
     assert r.delay(1, 100.0) == 0
